@@ -10,6 +10,8 @@ import { promisify } from 'node:util';
 import express from 'express';
 import nodemailer from 'nodemailer';
 import { WebSocketServer } from 'ws';
+import { CHAO, ENTRADA, comodoDe, lugarDeChegada } from '../public/js/jogos/regras.js';
+import { criarJogos } from './jogos.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 8380;
@@ -55,9 +57,9 @@ const DM_TTL_DAYS = Number(process.env.DM_TTL_DAYS) || 7;
 // Ícones que o host escolhe para cada servidor (desenhos em public/js/icons.js).
 const SERVER_ICONS = new Set(['gamepad', 'meeting', 'chat', 'tvplay', 'music', 'star', 'heart', 'book', 'code', 'trophy', 'rocket', 'coffee']);
 const HISTORY_PAGE = 50;
-// A sala em 3D (public/js/cena.js): tamanho do chão e lugares onde quem chega aparece, em volta do tapete.
-const SPACE = { x: 5.2, z: 4.2 };
-const SPAWNS = [[0, 2.5], [-1.4, 2.7], [1.4, 2.7], [-0.7, 3.4], [0.8, 3.4], [-1.5, -1.6], [1.4, -1.6], [0, -1.9], [-2.3, 3.4], [2.2, 3.5], [-0.8, -2.5], [0.9, -2.5]];
+// Uma sala de voz pode ser um palco (quadros com câmeras e telas) ou uma casa: vários cômodos em 3D, e só
+// quem está no mesmo cômodo se ouve. Os cômodos e o tamanho do chão estão em public/js/jogos/regras.js.
+const MODELOS = new Set(['palco', 'casa']);
 const SEATS_MAX = 16;
 // Climas da sala (public/js/climas.js), reações que voam na sala e reações nas mensagens.
 const CLIMAS = new Set(['abajur', 'cinema', 'chuva', 'tarde', 'manha', 'festa']);
@@ -237,6 +239,7 @@ function publicParticipant(p) {
     name: p.name,
     color: p.color,
     voice: p.voice,
+    comodo: p.comodo || null,
     micOn: p.micOn,
     deafened: p.deafened,
     connecting: !!p.connecting,
@@ -289,6 +292,37 @@ function broadcastVoice(channelId, msg, exceptId) {
     if (p.voice === channelId && p.id !== exceptId && p.ws?.readyState === 1) p.ws.send(data);
   }
 }
+
+// ---------- a casa e os cômodos ----------
+// Dentro de uma casa, voz, câmera, tela, sons e vídeos são de cada cômodo. A chave do lugar é o id do canal
+// num palco e "canal/cômodo" numa casa.
+
+const ehCasa = (channelId) => channels.get(channelId)?.modelo === 'casa';
+const lugarDe = (p) => (p.voice && p.comodo ? `${p.voice}/${p.comodo}` : p.voice);
+const canalDe = (lugar) => String(lugar ?? '').split('/')[0];
+const genteEm = (lugar) => [...participants.values()].filter((p) => p.voice && lugarDe(p) === lugar);
+const nomeDoLugar = (lugar) => {
+  const [canal, comodo] = String(lugar).split('/');
+  return `${channels.get(canal)?.name || '?'}${comodo ? ` (${comodoDe(comodo)?.nome})` : ''}`;
+};
+
+// Só para quem está no mesmo lugar: a mesma sala de voz e, numa casa, o mesmo cômodo.
+function broadcastLugar(lugar, msg, exceptId) {
+  const data = JSON.stringify(msg);
+  for (const p of genteEm(lugar)) if (p.id !== exceptId && p.ws?.readyState === 1) p.ws.send(data);
+}
+
+const jogos = criarJogos({
+  gente: (canal, comodo) => genteEm(`${canal}/${comodo}`),
+  enviar: (id, msg) => send(participants.get(id)?.ws, msg),
+  recordes: (canal) => channels.get(canal)?.recordes || [],
+  gravarRecordes(canal, lista) {
+    const c = channels.get(canal);
+    if (!c) return;
+    c.recordes = lista;
+    saveChannels();
+  },
+});
 
 function cleanName(name) {
   return String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 32);
@@ -411,7 +445,7 @@ function removeParticipant(p) {
   for (const [sid, owner] of sessions) if (owner === p.id) sessions.delete(sid);
   broadcast({ type: 'participant:left', id: p.id });
   log('INFO', who(p), 'saiu da sala');
-  if (p.voice) roomMaybeEmpty(p.voice);
+  if (p.voice) saiuDoLugar(p, lugarDe(p));
 }
 
 function dropStreams(p) {
@@ -426,32 +460,48 @@ function voiceMembers(channelId) {
   return [...participants.values()].filter((p) => p.voice === channelId);
 }
 
-// Onde a pessoa aparece na sala: o primeiro lugar livre em volta do tapete.
-function spawnIn(channelId, p) {
-  const others = voiceMembers(channelId).filter((o) => o !== p && o.pos);
-  const free = SPAWNS.find(([x, z]) => others.every((o) => Math.hypot(o.pos.x - x, o.pos.z - z) > 0.6));
-  const [x, z] = free || SPAWNS[Math.floor(Math.random() * SPAWNS.length)];
-  return { x, z, seat: -1 };
+// Põe a pessoa num cômodo da casa. onde: o ponto por onde ela entrou (a porta), que o app já calculou.
+function porNoComodo(p, comodo, onde) {
+  p.comodo = comodo;
+  const outros = genteEm(`${p.voice}/${comodo}`).filter((o) => o !== p && o.pos);
+  p.pos = onde || lugarDeChegada(outros.map((o) => o.pos));
+}
+
+// Quem chega recebe o lugar de cada um (de fora ninguém recebe quem andou para onde) e o jogo do cômodo.
+function mostrarComodo(p) {
+  if (!p.comodo) return;
+  for (const o of genteEm(lugarDe(p))) if (o !== p && o.pos) send(p.ws, { type: 'space:pos', id: o.id, pos: o.pos });
+  jogos.entrar(p);
+}
+
+// A pessoa já saiu (de um cômodo, de uma sala de voz ou do site): arruma o que ficou para trás.
+function saiuDoLugar(p, lugar) {
+  const [canal, comodo] = lugar.split('/');
+  if (comodo) jogos.sair(p, canal, comodo);
+  // Cômodo vazio com o vídeo andando: pausa, para a pessoa voltar de onde parou.
+  if (comodo && !genteEm(lugar).length && musics.get(lugar)?.playing) setPlaying(lugar, false);
+  roomMaybeEmpty(canal);
 }
 
 // Entra numa sala de voz (ou sai, com null). O que a pessoa transmitia na sala anterior acaba.
-function moveVoice(p, channelId) {
-  const from = p.voice;
-  if (from === channelId) return;
+function moveVoice(p, channelId, comodo) {
+  if (p.voice === channelId) return;
+  const antes = p.voice && lugarDe(p);
   p.voice = channelId;
   if (!channelId) p.connecting = false;
   p.speaking = false;
-  p.pos = channelId ? spawnIn(channelId, p) : null;
+  p.comodo = null;
+  p.pos = null;
+  if (channelId && ehCasa(channelId)) porNoComodo(p, comodoDe(comodo)?.id || ENTRADA);
   dropStreams(p);
   broadcast({ type: 'participant:updated', participant: publicParticipant(p) });
   if (channelId) {
-    // De fora ninguém recebe quem andou para onde: quem chega recebe o lugar de cada um agora.
-    for (const o of voiceMembers(channelId)) if (o !== p && o.pos) send(p.ws, { type: 'space:pos', id: o.id, pos: o.pos });
+    mostrarComodo(p);
     log('INFO', who(p), `entrou na sala de voz "${channels.get(channelId).name}"`);
     clearTimeout(emptyTimers.get(channelId));
     emptyTimers.delete(channelId);
   }
-  if (from) roomMaybeEmpty(from);
+  if (antes) saiuDoLugar(p, antes);
 }
 
 // Sala de voz vazia: o vídeo pausa na hora (para não "andar sozinho") e, se ninguém voltar
@@ -459,8 +509,7 @@ function moveVoice(p, channelId) {
 // como dentro da sala durante RECONNECT_GRACE_MS.
 function roomMaybeEmpty(channelId) {
   if (voiceMembers(channelId).length) return;
-  const m = musics.get(channelId);
-  if (m?.playing) setPlaying(channelId, false);
+  for (const [lugar, m] of musics) if (canalDe(lugar) === channelId && m.playing) setPlaying(lugar, false);
   clearTimeout(emptyTimers.get(channelId));
   emptyTimers.set(channelId, setTimeout(() => wipeRoom(channelId), EMPTY_ROOM_MS));
 }
@@ -478,15 +527,14 @@ function wipeRoom(channelId) {
     broadcastChannel(channelId, { type: 'channel:updated', channel: publicChannel(c) });
   }
   const list = messages.get(channelId) || [];
-  const m = musics.get(channelId);
-  const videos = m ? (m.current ? 1 : 0) + m.queue.length : 0;
+  jogos.fechar(channelId);
+  const lugares = [...musics.keys()].filter((lugar) => canalDe(lugar) === channelId);
+  const videos = lugares.reduce((n, lugar) => n + (musics.get(lugar).current ? 1 : 0) + musics.get(lugar).queue.length, 0);
   if (!list.length && !videos) return;
   messages.set(channelId, []);
   for (const msg of list) for (const a of msg.attachments || []) attachments.delete(a.id);
-  musics.delete(channelId);
   broadcastChannel(channelId, { type: 'chat:cleared', channelId });
-  broadcastChannel(channelId, { type: 'music', channelId, music: musicState(musicOf(channelId)) });
-  musics.delete(channelId); // musicOf recriou vazia só para avisar
+  for (const lugar of lugares) esquecerVideos(lugar);
   onDisk('a limpeza da sala de voz', async () => {
     await unlink(messagesFile(channelId)).catch(() => {});
     for (const msg of list) for (const a of msg.attachments || []) await unlink(attachPath(a.id)).catch(() => {});
@@ -497,13 +545,20 @@ function wipeRoom(channelId) {
   log('INFO', null, `a sala de voz "${c.name}" esvaziou; apaguei ${what}`);
 }
 
-// ---------- vídeos do YouTube (cada sala de voz tem os seus) ----------
+// ---------- vídeos do YouTube (cada sala de voz tem os seus; numa casa, cada cômodo) ----------
+// As funções recebem o lugar (lugarDe): o id do canal ou "canal/cômodo".
 
-function musicOf(channelId) {
-  let m = musics.get(channelId);
+function esquecerVideos(lugar) {
+  musics.delete(lugar);
+  broadcastMusic(lugar);
+  musics.delete(lugar); // musicOf recriou vazia só para avisar
+}
+
+function musicOf(lugar) {
+  let m = musics.get(lugar);
   if (!m) {
     m = { queue: [], current: null, playing: false, position: 0, since: Date.now() };
-    musics.set(channelId, m);
+    musics.set(lugar, m);
   }
   return m;
 }
@@ -517,26 +572,26 @@ function musicState(m) {
 }
 
 // Vai para todo mundo que enxerga a sala: a lista de canais mostra onde tem vídeo tocando.
-function broadcastMusic(channelId) {
-  broadcastChannel(channelId, { type: 'music', channelId, music: musicState(musicOf(channelId)) });
+function broadcastMusic(lugar) {
+  broadcastChannel(canalDe(lugar), { type: 'music', channelId: lugar, music: musicState(musicOf(lugar)) });
 }
 
-function playItem(channelId, item) {
-  const m = musicOf(channelId);
+function playItem(lugar, item) {
+  const m = musicOf(lugar);
   m.current = item || null;
   m.position = 0;
   m.since = Date.now();
   m.playing = !!item;
-  broadcastMusic(channelId);
+  broadcastMusic(lugar);
 }
 
-function setPlaying(channelId, playing) {
-  const m = musicOf(channelId);
+function setPlaying(lugar, playing) {
+  const m = musicOf(lugar);
   if (!m.current) return;
   m.position = musicPosition(m);
   m.since = Date.now();
   m.playing = playing;
-  broadcastMusic(channelId);
+  broadcastMusic(lugar);
 }
 
 function parseYouTubeId(input) {
@@ -619,11 +674,11 @@ async function playlistTitle(listId) {
 
 // Busca os títulos dos vídeos de uma playlist aos poucos (4 por vez) e tira da fila os que
 // não podem tocar (privados ou removidos). A fila é reenviada no máximo uma vez por segundo.
-async function fillTitles(channelId, items) {
+async function fillTitles(lugar, items) {
   let timer = null;
   const flush = () => {
     timer = null;
-    if (channels.has(channelId) && musics.has(channelId)) broadcastMusic(channelId);
+    if (channels.has(canalDe(lugar)) && musics.has(lugar)) broadcastMusic(lugar);
   };
   const changed = () => {
     timer ??= setTimeout(flush, 1000);
@@ -632,7 +687,7 @@ async function fillTitles(channelId, items) {
   const queue = [...items];
   const worker = async () => {
     for (let item = queue.shift(); item; item = queue.shift()) {
-      const m = musics.get(channelId);
+      const m = musics.get(lugar);
       if (!m || (m.current !== item && !m.queue.includes(item))) continue; // saiu da fila no meio
       const info = await videoInfo(item.videoId);
       delete item.pending;
@@ -1141,7 +1196,7 @@ function directoryFor(p) {
   return {
     servers: visible.map((s) => publicServer(s, p)),
     channels: [...channels.values()].filter((c) => ids.has(c.serverId) || (c.kind === 'dm' && c.members.includes(p.userId))).map(publicChannel),
-    musics: Object.fromEntries([...musics].filter(([id]) => ids.has(channels.get(id)?.serverId)).map(([id, m]) => [id, musicState(m)])),
+    musics: Object.fromEntries([...musics].filter(([lugar]) => ids.has(channels.get(canalDe(lugar))?.serverId)).map(([id, m]) => [id, musicState(m)])),
   };
 }
 
@@ -1183,9 +1238,10 @@ function channelsOf(serverId, kind) {
     .sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || a.createdAt - b.createdAt);
 }
 
-function addChannel(serverId, kind, name, createdBy) {
+function addChannel(serverId, kind, name, createdBy, modelo) {
   const position = (channelsOf(serverId, kind).at(-1)?.position ?? -1) + 1;
   const c = { id: newId(), serverId, kind, name, position, createdAt: Date.now(), createdBy };
+  if (kind === 'voice') c.modelo = MODELOS.has(modelo) ? modelo : 'palco';
   channels.set(c.id, c);
   messages.set(c.id, []);
   return c;
@@ -1197,7 +1253,10 @@ function addChannel(serverId, kind, name, createdBy) {
 
 function publicChannel(c) {
   const out = { id: c.id, serverId: c.serverId, kind: c.kind, name: c.name, position: c.position, createdAt: c.createdAt, lastTs: messages.get(c.id)?.at(-1)?.ts || 0 };
-  if (c.kind === 'voice') out.clima = CLIMAS.has(c.clima) ? c.clima : null;
+  if (c.kind === 'voice') {
+    out.clima = CLIMAS.has(c.clima) ? c.clima : null;
+    out.modelo = c.modelo === 'casa' ? 'casa' : 'palco';
+  }
   if (c.kind === 'dm') {
     out.members = c.members;
     out.names = Object.fromEntries(c.members.map((id) => [id, users.get(id)?.name || 'Conta apagada']));
@@ -1355,7 +1414,8 @@ function deleteMessage(channelId, index) {
 function deleteChannel(c) {
   for (const member of voiceMembers(c.id)) moveVoice(member, null);
   const list = messages.get(c.id) || [];
-  musics.delete(c.id);
+  jogos.fechar(c.id);
+  for (const lugar of [...musics.keys()]) if (canalDe(lugar) === c.id) musics.delete(lugar);
   messages.delete(c.id);
   channels.delete(c.id);
   for (const m of list) for (const a of m.attachments || []) attachments.delete(a.id);
@@ -1378,11 +1438,29 @@ function sweepUploads() {
   }
 }
 
-// Só dá para receber o que é transmitido na mesma sala de voz.
+// Só dá para receber o que é transmitido na mesma sala de voz e, numa casa, no mesmo cômodo.
 function sameVoice(p, trackName) {
   const s = streams.get(String(trackName || '').split(':')[0]);
   if (!s) return true; // já acabou: o Cloudflare responde que não existe
-  return !!p.voice && participants.get(s.ownerId)?.voice === p.voice;
+  const dono = participants.get(s.ownerId);
+  return !!p.voice && !!dono && lugarDe(dono) === lugarDe(p);
+}
+
+// Um palco vira casa (todo mundo aparece na sala) ou uma casa vira palco. O vídeo que tocava vai junto.
+function trocarModelo(c, modelo, p) {
+  const dentro = voiceMembers(c.id);
+  const [de, para] = modelo === 'casa' ? [c.id, `${c.id}/${ENTRADA}`] : [`${c.id}/${ENTRADA}`, c.id];
+  const video = musics.get(de);
+  c.modelo = modelo;
+  jogos.fechar(c.id);
+  for (const o of dentro) Object.assign(o, { comodo: null, pos: null });
+  if (modelo === 'casa') for (const o of dentro) porNoComodo(o, ENTRADA);
+  for (const lugar of [...musics.keys()]) if (canalDe(lugar) === c.id) esquecerVideos(lugar);
+  if (video) {
+    musics.set(para, video);
+    broadcastMusic(para);
+  }
+  log('INFO', who(p), `transformou a sala de voz "${c.name}" em ${modelo === 'casa' ? 'casa' : 'palco'}`);
 }
 
 // ---------- mensagens do WebSocket ----------
@@ -1395,6 +1473,8 @@ function validStream(s) {
   if (!tracks.every((t) => ok(t.trackName, 128) && (t.kind === 'audio' || t.kind === 'video'))) return null;
   return { id: s.id, kind: s.kind, label: String(s.label ?? '').slice(0, 60), sessionId: s.sessionId, tracks };
 }
+
+const noChao = (v, max) => Math.round(Math.max(-max, Math.min(max, v)) * 100) / 100;
 
 const handlers = {
   update(p, msg) {
@@ -1436,30 +1516,63 @@ const handlers = {
         send(o.ws, { type: 'voice:ended', text: 'Você entrou na sala de voz por outro aparelho ou outra aba.' });
       }
     }
-    moveVoice(p, id);
+    moveVoice(p, id, msg.comodo);
   },
 
-  // Andou (ou sentou) na sala em 3D. Só vai o destino: cada app anima o caminho até lá.
+  // Mudou de cômodo na casa: a partir daqui só ouve (e só é ouvido por) quem está no cômodo novo.
+  'casa:comodo'(p, msg) {
+    const novo = comodoDe(String(msg.comodo ?? ''));
+    if (!p.voice || !p.comodo || !novo || novo.id === p.comodo) return;
+    const antes = lugarDe(p);
+    const x = Number(msg.x);
+    const z = Number(msg.z);
+    const onde = Number.isFinite(x) && Number.isFinite(z) ? { x: noChao(x, CHAO.x), z: noChao(z, CHAO.z), seat: -1 } : null;
+    porNoComodo(p, novo.id, onde);
+    p.speaking = false;
+    broadcast({ type: 'participant:updated', participant: publicParticipant(p) });
+    mostrarComodo(p);
+    saiuDoLugar(p, antes);
+  },
+
+  // Voltou de uma queda no mesmo cômodo: recebe de novo o lugar de cada um e o jogo.
+  'casa:ver'(p) {
+    mostrarComodo(p);
+  },
+
+  // A campainha: quem está em outro cômodo não ouve, então recebe um aviso com o convite.
+  'casa:chamar'(p) {
+    const now = Date.now();
+    if (!p.comodo || now - (p.lastRing || 0) < 6000) return;
+    p.lastRing = now;
+    for (const o of voiceMembers(p.voice)) if (o !== p && o.comodo !== p.comodo) send(o.ws, { type: 'casa:chamado', id: p.id, by: p.name, comodo: p.comodo });
+  },
+
+  // Jogada num dos jogos da casa (server/jogos.js).
+  jogo(p, msg) {
+    jogos.acao(p, msg);
+  },
+
+  // Andou (ou sentou) no cômodo. Só vai o destino: cada app anima o caminho até lá.
   'space:move'(p, msg) {
     const x = Number(msg.x);
     const z = Number(msg.z);
-    if (!p.voice || !Number.isFinite(x) || !Number.isFinite(z)) return;
-    const limit = (v, max) => Math.round(Math.max(-max, Math.min(max, v)) * 100) / 100;
+    // comodo: um passo que saiu antes da troca de cômodo não pode valer no novo.
+    if (!p.comodo || msg.comodo !== p.comodo || !Number.isFinite(x) || !Number.isFinite(z)) return;
     const seat = Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat < SEATS_MAX ? msg.seat : -1;
     // Dois no mesmo lugar do sofá não dá: fica com quem sentou primeiro.
-    if (seat >= 0 && voiceMembers(p.voice).some((o) => o !== p && o.pos?.seat === seat)) {
+    if (seat >= 0 && genteEm(lugarDe(p)).some((o) => o !== p && o.pos?.seat === seat)) {
       return send(p.ws, { type: 'space:pos', id: p.id, pos: p.pos });
     }
-    p.pos = { x: limit(x, SPACE.x), z: limit(z, SPACE.z), seat };
-    broadcastVoice(p.voice, { type: 'space:pos', id: p.id, pos: p.pos }, p.id);
+    p.pos = { x: noChao(x, CHAO.x), z: noChao(z, CHAO.z), seat };
+    broadcastLugar(lugarDe(p), { type: 'space:pos', id: p.id, pos: p.pos }, p.id);
   },
 
-  // Uma reação que voa na sala (ou um pulo).
+  // Uma reação que voa no cômodo (ou um pulo).
   emote(p, msg) {
     const now = Date.now();
     if (!p.voice || !EMOTES.has(msg.e) || now - (p.lastEmote || 0) < 200) return;
     p.lastEmote = now;
-    broadcastVoice(p.voice, { type: 'emote', id: p.id, e: msg.e }, p.id);
+    broadcastLugar(lugarDe(p), { type: 'emote', id: p.id, e: msg.e }, p.id);
   },
 
   // Começou ou parou de falar: quem está fora da sala vê a janela dela acender mais forte.
@@ -1524,21 +1637,29 @@ const handlers = {
     if (!name || !canSee(p, serverId)) return;
     if (!p.admin) return send(p.ws, { type: 'notice', text: 'Só um admin cria canais.' });
     if ([...channels.values()].filter((c) => c.kind !== 'dm').length >= CHANNELS_MAX * servers.size) return send(p.ws, { type: 'notice', text: 'Canais demais. Apague algum antes.' });
-    const c = addChannel(serverId, kind, name, p.name);
+    const c = addChannel(serverId, kind, name, p.name, msg.modelo);
     saveChannels();
     broadcastChannel(c.id, { type: 'channel:added', channel: publicChannel(c), by: p.id });
-    log('INFO', who(p), `criou o canal de ${kind === 'voice' ? 'voz' : 'texto'} "${name}" em ${servers.get(serverId).name}`);
+    log('INFO', who(p), `criou ${c.modelo === 'casa' ? 'a casa' : `o canal de ${kind === 'voice' ? 'voz' : 'texto'}`} "${name}" em ${servers.get(serverId).name}`);
   },
 
   'channel:update'(p, msg) {
     const c = channels.get(String(msg.id ?? ''));
     const name = cleanName(msg.name);
-    if (!c || !name || name === c.name || !canSee(p, c.serverId)) return;
-    if (!p.admin) return send(p.ws, { type: 'notice', text: 'Só um admin renomeia canais.' });
-    log('INFO', who(p), `renomeou o canal "${c.name}" para "${name}"`);
+    if (!c || c.kind === 'dm' || !name || !canSee(p, c.serverId)) return;
+    const modelo = c.kind === 'voice' && MODELOS.has(msg.modelo) && msg.modelo !== (c.modelo || 'palco') ? msg.modelo : null;
+    if (name === c.name && !modelo) return;
+    if (!p.admin) return send(p.ws, { type: 'notice', text: 'Só um admin edita canais.' });
+    if (name !== c.name) log('INFO', who(p), `renomeou o canal "${c.name}" para "${name}"`);
     c.name = name;
+    if (modelo) trocarModelo(c, modelo, p);
     saveChannels();
     broadcastChannel(c.id, { type: 'channel:updated', channel: publicChannel(c) });
+    // Quem já estava dentro muda junto, sem sair da chamada.
+    if (modelo) for (const o of voiceMembers(c.id)) {
+      broadcast({ type: 'participant:updated', participant: publicParticipant(o) });
+      mostrarComodo(o);
+    }
   },
 
   'channel:delete'(p, msg) {
@@ -1743,12 +1864,12 @@ const handlers = {
     const now = Date.now();
     if (now - (p.lastSound || 0) < 400) return;
     p.lastSound = now;
-    broadcastVoice(p.voice, { type: 'sound:play', id, by: p.name }, p.id);
+    broadcastLugar(lugarDe(p), { type: 'sound:play', id, by: p.name }, p.id);
   },
 
   // Som comprido demais: qualquer um da sala de voz para para todos.
   'sound:stop'(p) {
-    if (p.voice) broadcastVoice(p.voice, { type: 'sound:stop', by: p.name }, p.id);
+    if (p.voice) broadcastLugar(lugarDe(p), { type: 'sound:stop', by: p.name }, p.id);
   },
 
   chat(p, msg) {
@@ -1814,37 +1935,37 @@ const handlers = {
   },
 
   async 'music:add'(p, msg) {
-    const channelId = p.voice;
-    if (!channelId) return send(p.ws, { type: 'notice', text: 'Entre numa sala de voz para colocar vídeos.' });
+    const lugar = lugarDe(p);
+    if (!lugar) return send(p.ws, { type: 'notice', text: 'Entre numa sala de voz para colocar vídeos.' });
     const videoId = parseYouTubeId(String(msg.url ?? ''));
     if (!videoId) return send(p.ws, { type: 'notice', text: 'Esse link não parece ser do YouTube.' });
-    if (musicOf(channelId).queue.length >= QUEUE_MAX) return send(p.ws, { type: 'notice', text: 'A fila está cheia.' });
+    if (musicOf(lugar).queue.length >= QUEUE_MAX) return send(p.ws, { type: 'notice', text: 'A fila está cheia.' });
     const info = await videoInfo(videoId);
     if (info.error) return send(p.ws, { type: 'notice', text: info.error });
-    if (!channels.has(channelId)) return; // a sala foi apagada enquanto o YouTube respondia
+    if (!channels.has(canalDe(lugar))) return; // a sala foi apagada enquanto o YouTube respondia
     const item = { id: newId(), videoId, title: info.title || 'Vídeo do YouTube', author: info.author || '', by: p.name };
-    const m = musicOf(channelId);
+    const m = musicOf(lugar);
     if (m.current) {
       m.queue.push(item);
-      broadcastMusic(channelId);
+      broadcastMusic(lugar);
     } else {
-      playItem(channelId, item);
+      playItem(lugar, item);
     }
   },
 
   // Link de playlist: o app manda os vídeos que o player do YouTube listou (ou nenhum, e aí o servidor lê a página).
   async 'music:addList'(p, msg) {
-    const channelId = p.voice;
-    if (!channelId) return send(p.ws, { type: 'notice', text: 'Entre numa sala de voz para colocar vídeos.' });
+    const lugar = lugarDe(p);
+    if (!lugar) return send(p.ws, { type: 'notice', text: 'Entre numa sala de voz para colocar vídeos.' });
     const listId = String(msg.list ?? '');
     if (!/^[\w-]{2,64}$/.test(listId)) return send(p.ws, { type: 'notice', text: 'Esse link de playlist não parece certo.' });
     const start = /^[\w-]{11}$/.test(String(msg.start ?? '')) ? msg.start : null;
-    const key = `${channelId}|${listId}`;
+    const key = `${lugar}|${listId}`;
     const now = Date.now();
     for (const [k, at] of recentLists) if (at < now - 15_000) recentLists.delete(k);
     if (recentLists.has(key)) return send(p.ws, { type: 'notice', text: 'Essa playlist acabou de ser adicionada.' });
     recentLists.set(key, now);
-    if (musicOf(channelId).queue.length >= QUEUE_MAX) return send(p.ws, { type: 'notice', text: 'A fila está cheia.' });
+    if (musicOf(lugar).queue.length >= QUEUE_MAX) return send(p.ws, { type: 'notice', text: 'A fila está cheia.' });
 
     let ids = [...new Set((Array.isArray(msg.ids) ? msg.ids : []).map(String).filter((id) => /^[\w-]{11}$/.test(id)))];
     let scrapedTitle = '';
@@ -1863,75 +1984,75 @@ const handlers = {
     const at = start ? ids.indexOf(start) : -1;
     if (at > 0) ids = [...ids.slice(at), ...ids.slice(0, at)];
     const name = (await playlistTitle(listId)) || scrapedTitle || (listId.startsWith('RD') ? 'Mix do YouTube' : 'do YouTube');
-    if (!channels.has(channelId)) return; // a sala foi apagada enquanto o YouTube respondia
+    if (!channels.has(canalDe(lugar))) return; // a sala foi apagada enquanto o YouTube respondia
 
-    const m = musicOf(channelId);
+    const m = musicOf(lugar);
     const room = QUEUE_MAX - m.queue.length;
     const take = ids.slice(0, Math.max(0, room));
     if (!take.length) return send(p.ws, { type: 'notice', text: 'A fila está cheia.' });
     const items = take.map((videoId) => ({ id: newId(), videoId, title: 'Carregando título…', author: '', by: p.name, pending: true }));
     if (m.current) {
       m.queue.push(...items);
-      broadcastMusic(channelId);
+      broadcastMusic(lugar);
     } else {
       m.queue.push(...items.slice(1));
-      playItem(channelId, items[0]);
+      playItem(lugar, items[0]);
     }
     const full = take.length < ids.length ? ` A fila encheu: entraram ${take.length} de ${ids.length}.` : '';
-    broadcastVoice(channelId, { type: 'notice', text: `Playlist ${name}: ${take.length} vídeo${take.length === 1 ? '' : 's'} adicionado${take.length === 1 ? '' : 's'} por ${p.name}.${full}` });
-    log('INFO', who(p), `adicionou a playlist "${name}" (${take.length} de ${ids.length} vídeos) na sala "${channels.get(channelId).name}"`);
-    const skipped = await fillTitles(channelId, items);
+    broadcastLugar(lugar, { type: 'notice', text: `Playlist ${name}: ${take.length} vídeo${take.length === 1 ? '' : 's'} adicionado${take.length === 1 ? '' : 's'} por ${p.name}.${full}` });
+    log('INFO', who(p), `adicionou a playlist "${name}" (${take.length} de ${ids.length} vídeos) em "${nomeDoLugar(lugar)}"`);
+    const skipped = await fillTitles(lugar, items);
     if (skipped) send(p.ws, { type: 'notice', text: `${skipped} vídeo${skipped === 1 ? '' : 's'} da playlist não pode${skipped === 1 ? '' : 'm'} tocar aqui (privado${skipped === 1 ? '' : 's'} ou removido${skipped === 1 ? '' : 's'}) e saí${skipped === 1 ? 'u' : 'ram'} da fila.` });
   },
 
   'music:play'(p) {
-    if (p.voice) setPlaying(p.voice, true);
+    if (p.voice) setPlaying(lugarDe(p), true);
   },
 
   'music:pause'(p) {
-    if (p.voice) setPlaying(p.voice, false);
+    if (p.voice) setPlaying(lugarDe(p), false);
   },
 
   'music:skip'(p, msg) {
     // itemId evita pular dois vídeos quando duas pessoas clicam juntas
-    const m = p.voice && musics.get(p.voice);
-    if (m?.current && msg.itemId === m.current.id) playItem(p.voice, m.queue.shift());
+    const m = musics.get(lugarDe(p));
+    if (m?.current && msg.itemId === m.current.id) playItem(lugarDe(p), m.queue.shift());
   },
 
   'music:seek'(p, msg) {
-    const m = p.voice && musics.get(p.voice);
+    const m = musics.get(lugarDe(p));
     const t = Number(msg.t);
     if (!m?.current || !Number.isFinite(t)) return;
     m.position = Math.max(0, Math.min(t, 86_400));
     m.since = Date.now();
-    broadcastMusic(p.voice);
+    broadcastMusic(lugarDe(p));
   },
 
   'music:ended'(p, msg) {
-    const m = p.voice && musics.get(p.voice);
-    if (m?.current && msg.itemId === m.current.id) playItem(p.voice, m.queue.shift());
+    const m = musics.get(lugarDe(p));
+    if (m?.current && msg.itemId === m.current.id) playItem(lugarDe(p), m.queue.shift());
   },
 
   'music:error'(p, msg) {
-    const m = p.voice && musics.get(p.voice);
+    const m = musics.get(lugarDe(p));
     if (!m?.current || msg.itemId !== m.current.id) return;
-    broadcastVoice(p.voice, { type: 'notice', text: `Não deu para tocar ${m.current.title}: ${ytErrorText(msg.code)}` });
+    broadcastLugar(lugarDe(p), { type: 'notice', text: `Não deu para tocar ${m.current.title}: ${ytErrorText(msg.code)}` });
     log('AVISO', who(p), `o YouTube não tocou "${m.current.title}" (${ytErrorText(msg.code)}); pulei para a próxima`, 'colocar outro link desse vídeo');
-    playItem(p.voice, m.queue.shift());
+    playItem(lugarDe(p), m.queue.shift());
   },
 
   'music:duration'(p, msg) {
-    const m = p.voice && musics.get(p.voice);
+    const m = musics.get(lugarDe(p));
     const duration = Number(msg.duration);
     if (m?.current && msg.itemId === m.current.id && duration > 0) m.current.duration = duration;
   },
 
   'music:remove'(p, msg) {
-    const m = p.voice && musics.get(p.voice);
+    const m = musics.get(lugarDe(p));
     const i = m ? m.queue.findIndex((item) => item.id === msg.itemId) : -1;
     if (i < 0) return;
     m.queue.splice(i, 1);
-    broadcastMusic(p.voice);
+    broadcastMusic(lugarDe(p));
   },
 
   usage(p, msg) {
@@ -2324,6 +2445,7 @@ hostRoutes.post('/', (req, res) => {
   servers.set(s.id, s);
   addChannel(s.id, 'text', 'geral', req.user.name);
   addChannel(s.id, 'voice', 'Geral', req.user.name);
+  addChannel(s.id, 'voice', 'Casa', req.user.name, 'casa');
   saveServers();
   saveChannels();
   refreshDirectories();

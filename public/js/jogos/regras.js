@@ -1,0 +1,147 @@
+// O que o app e o servidor precisam calcular igual: a ordem dos cômodos da casa, por onde se entra
+// neles e a física da bola do quintal. Só contas, sem página nem rede (o servidor importa este arquivo).
+
+export const COMODOS = [
+  { id: 'quarto', nome: 'Quarto', icone: 'bed', jogo: 'Cinco letras' },
+  { id: 'atelie', nome: 'Ateliê', icone: 'brush', jogo: 'Rabisco' },
+  { id: 'cozinha', nome: 'Cozinha', icone: 'pot', jogo: 'Quatro em linha' },
+  { id: 'sala', nome: 'Sala', icone: 'sofa', jogo: 'Invasores' },
+  { id: 'estudio', nome: 'Estúdio', icone: 'music', jogo: 'Batucada' },
+  { id: 'quintal', nome: 'Quintal', icone: 'ball', jogo: 'Golzinho' },
+];
+export const ENTRADA = 'sala'; // quem chega na casa aparece aqui
+export const indiceDe = (id) => COMODOS.findIndex((c) => c.id === id);
+export const comodoDe = (id) => COMODOS[indiceDe(id)] || null;
+
+// O chão de todo cômodo tem o mesmo tamanho, e a frente do meio fica livre para quem chega.
+export const CHAO = { x: 5.2, z: 4.2 };
+export const PORTA = { x: 5.05, z: -2.3, meia: 0.72 };
+const CHEGADAS = [[0, 2.5], [-1.4, 2.7], [1.4, 2.7], [-0.7, 3.4], [0.8, 3.4], [-2.2, 3.4], [2.2, 3.5], [0, 1.8], [-1.5, 3.9], [1.6, 3.9], [-0.1, 4], [-2.6, 2.6]];
+
+// O primeiro lugar livre para quem entra num cômodo. ocupados: [{ x, z }] de quem já está lá.
+export function lugarDeChegada(ocupados) {
+  const livre = CHEGADAS.find(([x, z]) => ocupados.every((o) => Math.hypot(o.x - x, o.z - z) > 0.7));
+  const [x, z] = livre || CHEGADAS[Math.floor(Math.random() * CHEGADAS.length)];
+  return { x, z, seat: -1 };
+}
+
+// ---------- a bola do quintal ----------
+// Cada chute é { x, z, vx, vz, vy, t } e o resto é conta: todo app chega no mesmo lugar sem ninguém
+// ficar mandando a posição da bola pela rede. As paredes devolvem; o atrito vai parando.
+
+export const CAMPO = { x: 4.95, z0: -3.2, z1: 4.05, gol: { z: 0.9, meia: 1.05, alto: 1.35 } };
+export const BOLA = { r: 0.24, max: 11.5 };
+const ATRITO = 0.95;
+const GRAVIDADE = 13;
+
+const dobrar = (v, a, b) => {
+  const n = b - a;
+  const u = (((v - a) % (2 * n)) + 2 * n) % (2 * n);
+  return a + (u < n ? u : 2 * n - u);
+};
+
+function altura(vy, t) {
+  let v = vy;
+  let resta = t;
+  for (let i = 0; i < 5 && v > 0.6; i++) {
+    const voo = (2 * v) / GRAVIDADE;
+    if (resta < voo) return v * resta - (GRAVIDADE * resta * resta) / 2;
+    resta -= voo;
+    v *= 0.52;
+  }
+  return 0;
+}
+
+// Onde a bola está t segundos depois do chute, e com que velocidade.
+export function bolaEm(c, t) {
+  t = Math.max(0, t);
+  const resto = Math.exp(-ATRITO * t);
+  const anda = (1 - resto) / ATRITO;
+  const g = golDe(c);
+  if (g && t >= g.t) {
+    // Entrou: fica balançando na rede.
+    const dentro = Math.min(1, (t - g.t) * 5);
+    return { x: Math.sign(g.lado) * (CAMPO.x + 0.12 * dentro), z: g.z, y: g.y * (1 - dentro), v: 0, vx: 0, vz: 0, gol: true, anda: g.anda };
+  }
+  const x = dobrar(c.x + c.vx * anda, -CAMPO.x, CAMPO.x);
+  const z = dobrar(c.z + c.vz * anda, CAMPO.z0, CAMPO.z1);
+  const e = 0.01;
+  const vx = (dobrar(c.x + c.vx * (anda + e), -CAMPO.x, CAMPO.x) - x) / e * resto;
+  const vz = (dobrar(c.z + c.vz * (anda + e), CAMPO.z0, CAMPO.z1) - z) / e * resto;
+  return { x, z, y: altura(c.vy || 0, t), v: Math.hypot(c.vx, c.vz) * resto, vx, vz, gol: false, anda };
+}
+
+// O chute entra? Devolve { t, lado: -1 | 1, z, y } da primeira vez que a bola cruza uma das linhas dentro do gol.
+export function golDe(c) {
+  if (c.cache !== undefined) return c.cache;
+  let achou = null;
+  const alcance = Math.abs(c.vx) / ATRITO; // o quanto ela anda em x até parar
+  const s = Math.sign(c.vx);
+  if (s) {
+    for (let k = 0; k < 6; k++) {
+      const d = s > 0 ? CAMPO.x - c.x + k * 2 * CAMPO.x : c.x + CAMPO.x + k * 2 * CAMPO.x;
+      if (d >= alcance) break;
+      const anda = Math.max(0, d) / Math.abs(c.vx);
+      const t = -Math.log(1 - anda * ATRITO) / ATRITO;
+      const z = dobrar(c.z + c.vz * anda, CAMPO.z0, CAMPO.z1);
+      const y = altura(c.vy || 0, t);
+      if (Math.abs(z - CAMPO.gol.z) < CAMPO.gol.meia - BOLA.r * 0.5 && y < CAMPO.gol.alto) {
+        achou = { t, lado: k % 2 ? -s : s, z, y, anda };
+        break;
+      }
+    }
+  }
+  Object.defineProperty(c, 'cache', { value: achou, enumerable: false, configurable: true });
+  return achou;
+}
+
+// ---------- quatro em linha ----------
+// O tabuleiro é um texto com uma letra por casa ('0' vazia, '1' a '4' a peça de cada lugar), linha 0
+// embaixo. Com três ou quatro pessoas ele cresce.
+
+export const FICHAS = ['#ff5d52', '#ffc83d', '#3ecf8e', '#ff8fd0'];
+export const tabuleiroPara = (n) => (n > 2 ? { cols: 9, lins: 8, tab: '0'.repeat(72) } : { cols: 7, lins: 6, tab: '0'.repeat(42) });
+
+export function cair(tab, col, peca, cols = 7, lins = 6) {
+  for (let l = 0; l < lins; l++) {
+    const i = l * cols + col;
+    if (tab[i] === '0') return { tab: tab.slice(0, i) + peca + tab.slice(i + 1), i };
+  }
+  return null;
+}
+
+export function linhaDe4(tab, cols = 7, lins = 6) {
+  for (let l = 0; l < lins; l++) {
+    for (let c = 0; c < cols; c++) {
+      const p = tab[l * cols + c];
+      if (p === '0') continue;
+      for (const [dl, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+        if (l + dl * 3 >= lins || c + dc * 3 >= cols || c + dc * 3 < 0) continue;
+        const casas = [0, 1, 2, 3].map((k) => (l + dl * k) * cols + c + dc * k);
+        if (casas.every((i) => tab[i] === p)) return casas;
+      }
+    }
+  }
+  return null;
+}
+
+// ---------- o fliperama ----------
+// O tamanho da tela e onde ficam os bichos e as almofadas (os muros), em pontinhos.
+
+const almofadas = [];
+for (let m = 0; m < 4; m++) for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) if (!(j === 2 && (i === 2 || i === 3))) almofadas.push([26 + m * 48 + i * 4, 202 + j * 4, m]);
+export const ARENA = { largura: 220, altura: 264, cols: 8, filas: 5, tipos: [0, 1, 1, 2, 2], pontos: [30, 20, 10], x0: 18, y0: 34, dx: 21, dy: 16, chinelo: 235, muros: almofadas };
+
+// ---------- a batucada ----------
+
+export const PASSOS = 16;
+export const INSTRUMENTOS = [
+  { id: 'surdo', nome: 'Surdo', cor: '#ff6b5e' },
+  { id: 'caixa', nome: 'Caixa', cor: '#ffc04a' },
+  { id: 'chocalho', nome: 'Chocalho', cor: '#f4e6b0' },
+  { id: 'tamborim', nome: 'Tamborim', cor: '#6edc9c' },
+  { id: 'agogo', nome: 'Agogô', cor: '#5aa9ff' },
+  { id: 'cuica', nome: 'Cuíca', cor: '#c58bff' },
+  { id: 'baixo', nome: 'Baixo', cor: '#ff8fc7' },
+  { id: 'teclado', nome: 'Teclado', cor: '#7fe3e0' },
+];

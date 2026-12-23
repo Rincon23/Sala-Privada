@@ -5,6 +5,9 @@ import { makeDraggable } from './drag.js';
 import { explain } from './explain.js';
 import { Fachada } from './fachada.js';
 import { icon } from './icons.js';
+import { Jogos } from './jogos/casa.js';
+import { limpo } from './jogos/comum.js';
+import { COMODOS, ENTRADA, comodoDe, indiceDe } from './jogos/regras.js';
 import { MusicPlayer, playlistVideos } from './music.js';
 import { avisoDoNavegador, navegador } from './navegador.js';
 import { RtcApi, SfuConnection } from './rtc.js';
@@ -53,7 +56,9 @@ const settings = {
   // Live de alguém da sala abre sozinha (dá para desligar em Configurações para gastar menos dados).
   autoWatch: store.get('autoWatch', true),
   clima: store.get('clima', 'auto'), // as cores para mim; numa sala de voz vale o clima que escolheram lá
-  distancia: store.get('distancia', false), // na sala, quem está longe chega mais baixo
+  distancia: store.get('distancia', false), // na casa, quem está longe no cômodo chega mais baixo
+  dePerto: store.get('dePerto', true), // tela compartilhada na casa: a câmera chega perto do telão
+  jogosVol: store.get('jogosVol', 60),
   ambiente: store.get('ambiente', false),
   ambienteVol: store.get('ambienteVol', 45),
 };
@@ -69,11 +74,12 @@ const state = {
   servers: new Map(),
   server: store.get('server', null), // servidor aberto na lista de canais
   channels: new Map(),
-  musics: new Map(), // id da sala de voz -> os vídeos dela
+  musics: new Map(), // lugar (id da sala de voz ou, numa casa, "canal/cômodo") -> os vídeos dele
   sounds: [],
   music: null, // os vídeos da sala de voz em que estou
   usage: null,
   voice: null, // sala de voz em que estou
+  comodo: null, // e em que cômodo, se ela for uma casa
   view: store.get('view', null), // canal de texto aberto no meio da tela
   micOn: store.get('joinMic', true),
   deafened: false,
@@ -84,8 +90,7 @@ const state = {
   tileOrder: null, // a ordem que a pessoa arrastou no palco (null = a de sempre: telas e depois quem chegou antes)
   dm: false, // vendo as conversas privadas (em vez de um servidor)
   videoOnStage: false, // o vídeo do YouTube virou um quadro do palco
-  cena: store.get('cena', 'sala'), // como ver a sala de voz: 'sala' (3D) ou 'palco' (quadros)
-  videoNoPainel: false, // na sala, o vídeo passa na TV; aqui a pessoa pediu para ver no painel
+  videoNoPainel: false, // na casa, o vídeo passa na TV; aqui a pessoa pediu para ver no painel
   dmView: null, // a conversa privada aberta
   tab: 'people',
   unread: 0,
@@ -127,6 +132,7 @@ let textChat = null;
 let voiceChat = null;
 let authReady = Promise.resolve();
 let sala = null;
+let jogos = null;
 let fachada = null;
 let entrouPeloFormulario = false;
 const ambiente = new Ambiente(() => {
@@ -550,12 +556,20 @@ function onMessage(msg) {
       const p = msg.participant;
       const prev = state.participants.get(p.id);
       // A minha sala de voz quem decide é este app (o aviso do servidor pode chegar atrasado).
-      if (p.id === state.me?.id) Object.assign(p, { voice: state.voice, connecting: voiceConn.sent, pos: (prev?.voice === p.voice && prev?.pos) || p.pos });
-      else if (state.voice && prev?.voice !== p.voice) {
-        if (p.voice === state.voice) sound('join');
-        else if (prev?.voice === state.voice) sound('leave');
+      if (p.id === state.me?.id) {
+        const emDia = p.voice === state.voice && (p.comodo || null) === state.comodo;
+        Object.assign(p, { voice: state.voice, comodo: state.comodo, connecting: voiceConn.sent, pos: prev?.pos || (emDia ? p.pos : null) });
+      } else if (state.voice && lugarDe(prev) !== lugarDe(p)) {
+        if (lugarDe(p) === meuLugar()) sound('join');
+        else if (lugarDe(prev) === meuLugar()) sound('leave');
+        else if (p.voice === state.voice && prev?.voice !== p.voice) {
+          // Chegou na casa, mas em outro cômodo: daqui não daria para ouvir.
+          sound('campainha');
+          toast(`${p.name} chegou na casa (${comodoDe(p.comodo)?.nome}).`, { action: 'Ir lá', onAction: () => mudarComodo(p.comodo), timeout: 9000 });
+        }
       }
       state.participants.set(p.id, p);
+      jogos?.gente();
       if (prev && prev.name !== p.name) applyVolumes();
       reconcile();
       return renderAll();
@@ -568,6 +582,12 @@ function onMessage(msg) {
     }
     case 'emote':
       return sala?.emote(msg.id, msg.e);
+    case 'jogo':
+      return jogos?.receber(msg);
+    case 'casa:chamado':
+      if (!state.comodo || msg.comodo === state.comodo) return;
+      sound('campainha');
+      return toast(`${msg.by} está te chamando: ${comodoDe(msg.comodo)?.nome}.`, { action: 'Ir lá', onAction: () => mudarComodo(msg.comodo), timeout: 12_000 });
     case 'speaking': {
       const p = state.participants.get(msg.id);
       if (p) p.speaking = msg.on;
@@ -583,8 +603,9 @@ function onMessage(msg) {
       return copyPass(msg.code);
     case 'participant:left': {
       const gone = state.participants.get(msg.id);
-      if (state.voice && gone?.voice === state.voice) sound('leave');
+      if (state.voice && lugarDe(gone) === meuLugar()) sound('leave');
       state.participants.delete(msg.id);
+      jogos?.gente();
       for (const s of [...state.streams.values()]) if (s.ownerId === msg.id) state.streams.delete(s.id);
       reconcile();
       return renderAll();
@@ -598,6 +619,7 @@ function onMessage(msg) {
       return renderChannels();
     case 'channel:updated':
       state.channels.set(msg.channel.id, msg.channel);
+      if (msg.channel.id === state.voice) conferirModelo();
       return renderAll();
     case 'channel:removed':
       return onChannelRemoved(msg.id);
@@ -625,8 +647,11 @@ function onMessage(msg) {
     case 'stream:removed':
       state.streams.delete(msg.id);
       state.watching.delete(msg.id);
+      tirarAviso(`live:${msg.id}`);
       reconcile();
-      return renderAll();
+      renderAll();
+      if (state.comodo) syncMusic(); // o telão ficou livre: o vídeo do cômodo volta para ele
+      return;
     case 'chat':
       return onChatMessage(msg.message);
     case 'music':
@@ -682,8 +707,11 @@ function onWelcome(msg) {
   else {
     // Voltou depois de uma queda (ou o servidor reiniciou e esqueceu a gente). O que foi feito enquanto o
     // socket estava fora não chegou lá: acerta a sala de voz e o que está no ar com o que vale aqui.
-    const there = state.participants.get(state.me.id)?.voice || null;
-    if (there !== (state.voice || null)) send({ type: 'voice:join', channelId: state.voice || null, again: true });
+    const la = state.participants.get(state.me.id);
+    conferirModelo();
+    if ((la?.voice || null) !== (state.voice || null)) send({ type: 'voice:join', channelId: state.voice || null, comodo: state.comodo, again: true });
+    else if (state.comodo && la.comodo !== state.comodo) send({ type: 'casa:comodo', comodo: state.comodo });
+    else if (state.comodo) send({ type: 'casa:ver' }); // o jogo andou enquanto eu estava fora
     if (previousId !== state.me.id && local.mic) {
       detachMeter(previousId);
       attachMeter(state.me.id, local.mic.stream);
@@ -694,7 +722,7 @@ function onWelcome(msg) {
     for (const entry of localEntries()) if (entry.live && !entry.parked && !isAnnounced(entry)) announce(entry);
   }
   const me = state.participants.get(state.me.id);
-  if (me) me.voice = state.voice;
+  if (me) Object.assign(me, { voice: state.voice, comodo: state.comodo });
   onUsage(msg.state.usage);
   syncMusic();
   renderSoundpad();
@@ -707,11 +735,12 @@ function onStreamAdded(stream) {
   state.streams.set(stream.id, stream);
   if (isNew && stream.kind === 'screen' && stream.ownerId !== state.me.id && inMyVoice(stream.ownerId)) {
     const owner = state.participants.get(stream.ownerId)?.name || 'Alguém';
-    if (settings.autoWatch) {
+    if (settings.autoWatch && !state.comodo) {
       state.watching.add(stream.id);
       toast(`${owner} começou uma live (${stream.label}).`);
     } else {
-      toast(`${owner} começou a compartilhar (${stream.label})`, { action: 'Assistir', onAction: () => watch(stream.id) });
+      // Na casa ninguém é puxado para a tela: o botão fica em cima do boneco de quem transmite.
+      toast(`${owner} começou uma live (${stream.label}).`, { action: 'Assistir', onAction: () => (state.comodo ? abrirTelao(stream.id) : watch(stream.id)), timeout: 8000, chave: `live:${stream.id}` });
     }
   }
   reconcile();
@@ -920,13 +949,67 @@ function retryConnect() {
   startConnect('Conectando a voz…');
 }
 
+// ---------- a casa ----------
+// Uma sala de voz pode ser um palco (quadros) ou uma casa: vários cômodos, e só quem está no mesmo se ouve.
+// O lugar é o id do canal num palco e "canal/cômodo" numa casa.
+
+const ehCasa = (id = state.voice) => state.channels.get(id)?.modelo === 'casa';
+const lugarDe = (p) => (p?.voice ? (p.comodo ? `${p.voice}/${p.comodo}` : p.voice) : null);
+const meuLugar = () => lugarDe(state);
+
 function inMyVoice(pid) {
-  return !!state.voice && state.participants.get(pid)?.voice === state.voice;
+  return !!state.voice && lugarDe(state.participants.get(pid)) === meuLugar();
 }
 
 function setMyVoice(id) {
   const me = state.participants.get(state.me.id);
-  if (me) me.voice = id;
+  if (me) Object.assign(me, { voice: id, comodo: state.comodo });
+}
+
+// Passa para outro cômodo. Muda aqui na hora (o som de quem ficou para trás para já) e avisa o servidor.
+function mudarComodo(id) {
+  if (!state.comodo || !comodoDe(id)) return;
+  if (state.view !== state.voice) showView(state.voice);
+  if (id === state.comodo) return;
+  const sinal = Math.sign(indiceDe(id) - indiceDe(state.comodo));
+  const la = [...state.participants.values()].filter((p) => p.voice === state.voice && p.comodo === id && p.pos);
+  const pos = Sala.lugarNaPorta(sinal, la.map((p) => p.pos));
+  stopSounds();
+  state.comodo = id;
+  state.watching.clear();
+  state.videoNoPainel = false;
+  Object.assign(state.participants.get(state.me.id), { comodo: id, pos });
+  send({ type: 'casa:comodo', comodo: id, x: pos.x, z: pos.z });
+  sound('porta');
+  sala?.entrarNoComodo(id);
+  jogos?.entrar(id);
+  syncMusic();
+  reconcile();
+  renderAll();
+  applyVolumes();
+}
+
+// O canal em que estou virou casa ou virou palco (um admin trocou o tipo): acompanha, sem sair da chamada.
+function conferirModelo() {
+  const casa = ehCasa();
+  if (casa === !!state.comodo) return;
+  state.comodo = casa ? ENTRADA : null;
+  state.watching.clear();
+  state.pinned = [];
+  const me = state.participants.get(state.me?.id);
+  if (me) Object.assign(me, { comodo: state.comodo, pos: null });
+  if (casa) sala?.entrarNoComodo(state.comodo);
+  jogos?.entrar(state.comodo);
+  syncMusic();
+  reconcile();
+}
+
+function chamarTodos() {
+  const longe = sortedParticipants().filter((p) => p.voice === state.voice && p.comodo !== state.comodo);
+  if (!longe.length) return toast('Não tem ninguém nos outros cômodos agora.', { timeout: 3500 });
+  send({ type: 'casa:chamar' });
+  sound('campainha');
+  toast(`Campainha! ${longe.length === 1 ? `${longe[0].name} recebeu` : `${longe.length} pessoas receberam`} o seu chamado.`, { timeout: 3500 });
 }
 
 function joinVoice(id, { show = true } = {}) {
@@ -940,7 +1023,11 @@ function joinVoice(id, { show = true } = {}) {
   const me = state.participants.get(state.me.id);
   if (me) me.pos = null; // o lugar de entrada quem escolhe é o servidor
   state.voice = id;
+  state.comodo = ehCasa(id) ? ENTRADA : null;
+  state.watching.clear();
   setMyVoice(id);
+  if (state.comodo) sala?.entrarNoComodo(state.comodo);
+  jogos?.entrar(state.comodo);
   // Saiu (ou trocou de sala) há menos de VOICE_HOLD_MS: o mesmo microfone volta ao ar na hora.
   const reuse = !!local.mic?.parked && !state.account?.muted;
   const connecting = !!state.config.realtimeReady && state.micOn && !state.account?.muted && !reuse;
@@ -967,7 +1054,7 @@ function joinVoice(id, { show = true } = {}) {
       startCamera();
     }
   }
-  if (settings.autoWatch) {
+  if (settings.autoWatch && !state.comodo) {
     for (const st of state.streams.values()) if (st.kind === 'screen' && st.ownerId !== state.me.id && inMyVoice(st.ownerId)) state.watching.add(st.id);
   }
   syncMusic();
@@ -981,7 +1068,9 @@ function leaveVoice({ notify = true } = {}) {
   if (!state.voice) return;
   stopLocalMedia({ keepMic: true });
   state.voice = null;
+  state.comodo = null;
   setMyVoice(null);
+  jogos?.entrar(null);
   if (notify) send({ type: 'voice:join', channelId: null });
   sound('leave');
   state.watching.clear();
@@ -2201,6 +2290,7 @@ function openPersonMenu(p, x, y, anchor) {
     const pinned = state.pinned.includes(tileKey);
     parts.push(`<button class="ctx-item" type="button" data-ctx="${pinned ? 'unpin' : 'pin'}">${icon(pinned ? 'pin-off' : 'pin')}<span>${pinned ? 'Desafixar do palco' : 'Fixar no palco'}</span></button>`);
   }
+  if (state.comodo && p.voice === state.voice && p.comodo !== state.comodo) parts.push(`<button class="ctx-item" type="button" data-ctx="ir">${icon('door')}<span>Ir para onde ${limpo(p.name)} está</span></button>`);
   if (!mine) parts.push(`<label class="ctx-vol" title="Volume (só para você)">${icon('volume')}<input type="range" min="0" max="100" aria-label="Volume (só para você)"></label>`);
   const actions = mine ? '' : personActions(p);
   if (actions) parts.push(`<div class="ctx-sep"></div>${actions}`);
@@ -2208,7 +2298,7 @@ function openPersonMenu(p, x, y, anchor) {
   menu.innerHTML = parts.join('');
   paintAvatar($('.ctx-head .avatar', menu), p);
   $('.ctx-head strong', menu).textContent = mine ? `${p.name} (você)` : p.name;
-  $('.ctx-head span', menu).textContent = where ? `Em ${where.name}` : p.online ? 'Fora das salas de voz' : 'Reconectando…';
+  $('.ctx-head span', menu).textContent = where ? `Em ${where.name}${p.comodo ? ` · ${comodoDe(p.comodo)?.nome}` : ''}` : p.online ? 'Fora das salas de voz' : 'Reconectando…';
   const vol = $('input', menu);
   if (vol) vol.value = Math.round(volumeFor(p.id) * 100);
   menu.hidden = false;
@@ -2287,6 +2377,7 @@ function bindPersonMenu() {
     if (!p || (!ctx && !act)) return;
     closePersonMenu();
     if (ctx === 'dm') openDmWith(p);
+    else if (ctx === 'ir') mudarComodo(p.comodo);
     else if (ctx === 'pin' || ctx === 'unpin') tileAction(`p:${p.id}`, ctx, tiles.get(`p:${p.id}`));
     else if (ctx === 'settings') $('#btn-settings').click();
     else if (act) onPersonAction(act, p);
@@ -2351,7 +2442,17 @@ function onPeopleInput(event) {
 
 const VIDEO_KEY = 'v:yt'; // o quadro do vídeo do YouTube no palco
 
+// Na casa, o único quadro é a tela de alguém passando no telão do cômodo.
+function telaNoTelao() {
+  if (!state.comodo) return null;
+  return screenList().find((s) => !s.mine && state.watching.has(s.id)) || null;
+}
+
 function tileKeys() {
+  if (ehCasa()) {
+    const tela = telaNoTelao();
+    return tela ? [`s:${tela.id}`] : [];
+  }
   const keys = [];
   for (const s of screenList()) {
     if (s.mine ? state.previewing.has(s.id) : subs.has(s.id)) keys.push(`s:${s.id}`);
@@ -2383,6 +2484,16 @@ function renderStage() {
   }
   for (const key of keys) updateTile(key, tiles.get(key) || createTile(key));
 
+  if (ehCasa()) {
+    placeTiles($('#telao'), keys);
+    $('#telao').hidden = !keys.length;
+    $('#stage').classList.remove('has-focus');
+    stageArrangement = '';
+    renderCena();
+    renderLivebar();
+    for (const tile of tiles.values()) if (tile.stream && tile.video.paused) tile.video.play().catch(() => {});
+    return;
+  }
   const pinned = state.pinned;
   if (stageDragging) {
     // Quadro novo no meio do arrasto vai para o fim da grade; o resto fica onde a pessoa arrumou.
@@ -2398,10 +2509,6 @@ function renderStage() {
     $('#focus').classList.toggle('single', pinned.length === 1);
     layoutGrid();
   };
-  // Começou uma tela: vai para o palco, onde dá para ver direito. Acabou: volta para a sala.
-  const screens = keys.some((k) => k.startsWith('s:'));
-  if (screens !== hadScreens) cenaForcada = screens ? 'palco' : null;
-  hadScreens = screens;
   renderCena();
   // Só anima quando a arrumação muda (fixar, desafixar, alguém entrar ou sair), e com o palco à vista.
   const arrangement = `${pinned.join()}|${rest.join()}`;
@@ -2413,17 +2520,14 @@ function renderStage() {
 }
 
 let stageArrangement = '';
-let hadScreens = false;
-let cenaForcada = null; // 'palco' enquanto tem tela aberta (até a pessoa escolher outra coisa)
 
-const cenaAtual = () => cenaForcada || state.cena;
-
-// A sala em 3D está à vista agora?
+// A casa em 3D está à vista agora?
 function naSala() {
-  return !!sala && !!state.voice && !$('#stage').hidden && cenaAtual() === 'sala';
+  return !!sala && ehCasa() && !$('#stage').hidden;
 }
 
-const tvNaSala = () => naSala() && !!state.music?.current && !state.videoNoPainel;
+// O vídeo do YouTube passa na TV do cômodo, a não ser que alguém esteja vendo uma tela compartilhada nela.
+const tvNaSala = () => naSala() && !!state.music?.current && !state.videoNoPainel && !telaNoTelao();
 
 function criarSala() {
   sala = new Sala($('#sala'), {
@@ -2431,7 +2535,9 @@ function criarSala() {
     agora: serverNow,
     euId: () => state.me?.id,
     servidor: () => state.channels.get(state.voice)?.serverId,
-    pessoas: () => (state.voice ? sortedParticipants().filter((p) => p.voice === state.voice) : []),
+    pessoas: () => (state.comodo ? sortedParticipants().filter((p) => lugarDe(p) === meuLugar()) : []),
+    temGente: (comodo) => [...state.participants.values()].some((p) => p.voice === state.voice && p.comodo === comodo),
+    mudarComodo,
     nivel: voiceLevel,
     camera(pid) {
       if (pid === state.me?.id) return local.camera ? { stream: local.camera.stream, espelho: local.facing === 'user' && !settings.camId } : null;
@@ -2441,15 +2547,107 @@ function criarSala() {
     },
     icones: (p) => [p.connecting && p.online && DOTS, !p.micOn && icon('mic-off', 'bad'), p.deafened && icon('headphones-off', 'bad')].filter(Boolean).join(''),
     musica: () => state.music,
+    videoNaTv: tvNaSala,
+    videoEl: () => (tvNaSala() ? $('#yt-wrap') : null),
+    telao: () => tiles.get(`s:${telaNoTelao()?.id}`)?.video || null,
+    dePerto: () => settings.dePerto && (!!telaNoTelao() || (tvNaSala() && state.tvDePerto)),
+    live: liveDe,
+    assistir,
+    jogando: () => !!jogos?.aberto,
+    bola: () => jogos?.bola || null,
+    batida: () => jogos?.batida() ?? null,
+    brilhoDoJogo: () => jogos?.brilho() || null,
     mover(pos) {
       const me = state.participants.get(state.me?.id);
       if (me) me.pos = pos;
-      send({ type: 'space:move', ...pos });
+      send({ type: 'space:move', comodo: state.comodo, ...pos });
       closeSalaHint();
     },
     aoMover: () => settings.distancia && applyVolumes(),
   });
+  jogos = new Jogos({
+    peca: $('#sala-peca'),
+    painel: $('#jogo'),
+    botao: $('#btn-jogar'),
+    app: {
+      send,
+      eu: () => state.participants.get(state.me?.id),
+      gente: () => sortedParticipants().filter((p) => lugarDe(p) === meuLugar()),
+      agora: serverNow,
+      audio: somDosJogos,
+      aviso: toast,
+      festejar: (que) => sala.comemorar(que),
+      volume(v) {
+        if (v === undefined) return settings.jogosVol;
+        settings.jogosVol = v;
+        store.set('jogosVol', v);
+        somDosJogos();
+      },
+      aoMudar: renderCena,
+    },
+  });
   setTimeout(() => sala.preparar(), 1200); // depois da animação de entrada, para nenhuma das duas engasgar
+}
+
+// A saída de som dos jogos: um volume só para eles, e mudo quando a pessoa está ensurdecida.
+let saidaJogos = null;
+function somDosJogos() {
+  if (!audioCtx) return null;
+  if (saidaJogos?.context !== audioCtx) {
+    saidaJogos = audioCtx.createGain();
+    saidaJogos.connect(audioCtx.destination);
+  }
+  saidaJogos.gain.value = state.deafened ? 0 : (settings.jogosVol / 100) ** 1.5 * 1.4;
+  return { ctx: audioCtx, saida: saidaJogos };
+}
+
+// ---------- telas na casa ----------
+
+// O que o botão em cima do boneco mostra: null para quem não está transmitindo.
+function liveDe(pid) {
+  const telas = screenList().filter((s) => s.ownerId === pid);
+  if (!telas.length) return null;
+  if (telas[0].mine) return { minha: true, assistindo: false, html: `<span class="live-dot"></span>${telas[0].starting ? 'Iniciando…' : 'Ao vivo'}` };
+  const i = telas.findIndex((s) => state.watching.has(s.id));
+  const texto = i < 0 ? 'Assistir' : i < telas.length - 1 ? 'Próxima tela' : 'Parar de ver';
+  return { minha: false, assistindo: i >= 0, html: `${icon(i < 0 ? 'tvplay' : 'x')}${texto}` };
+}
+
+// Clicou no botão em cima de alguém: a tela da pessoa desce no telão (ou passa para a próxima, ou fecha).
+function assistir(pid) {
+  const telas = screenList().filter((s) => s.ownerId === pid && !s.mine);
+  const i = telas.findIndex((s) => state.watching.has(s.id));
+  const proxima = telas[i + 1];
+  if (!proxima) return fecharTelao();
+  abrirTelao(proxima.id);
+}
+
+function abrirTelao(id) {
+  tirarAviso(`live:${id}`);
+  jogos?.fechar();
+  state.watching.clear();
+  if (state.view !== state.voice) showView(state.voice);
+  watch(id);
+  syncMusic();
+}
+
+function fecharTelao() {
+  state.watching.clear();
+  reconcile();
+  renderAll();
+  syncMusic();
+}
+
+// Chegar perto da TV (ou voltar a ver o cômodo inteiro).
+function mudarPerto() {
+  if (telaNoTelao()) {
+    settings.dePerto = !settings.dePerto;
+    store.set('dePerto', settings.dePerto);
+  } else {
+    state.tvDePerto = !(state.tvDePerto && settings.dePerto);
+    if (state.tvDePerto) settings.dePerto = true;
+  }
+  renderCena();
 }
 
 // A dica de como andar some quando a pessoa anda pela primeira vez.
@@ -2459,27 +2657,23 @@ function closeSalaHint() {
   store.set('dicaSala', true);
 }
 
-function setCena(cena) {
-  // O vídeo que estava na TV vai junto para o palco.
-  if (cena === 'palco' && tvNaSala()) state.videoOnStage = true;
-  cenaForcada = null;
-  state.cena = cena;
-  store.set('cena', cena);
-  renderMusic();
-  renderStage();
-}
-
 function renderCena() {
   const on = naSala();
   $('#room').classList.toggle('em-sala', on);
   $('#sala').hidden = !on;
-  $('#modo').hidden = $('#stage').hidden;
   $('#btn-emotes').hidden = !on;
   if (!on) toggleEmotes(false);
-  for (const b of $$('#modo button')) b.setAttribute('aria-pressed', String(b.dataset.modo === cenaAtual()));
   $('#btn-distancia').innerHTML = `${icon('ear')}<span>Som por distância</span>`;
   $('#btn-distancia').setAttribute('aria-pressed', String(settings.distancia));
-  $('#btn-distancia').title = settings.distancia ? 'Ligado: quem está longe chega mais baixo' : 'Desligado: todo mundo no mesmo volume';
+  $('#btn-distancia').title = settings.distancia ? 'Ligado: quem está longe chega mais baixo' : 'Desligado: todo mundo do cômodo no mesmo volume';
+  const tela = !!telaNoTelao();
+  const perto = settings.dePerto && (tela || (tvNaSala() && !!state.tvDePerto));
+  $('#sala').classList.toggle('de-perto', on && perto);
+  $('#sala').classList.toggle('jogando', !!jogos?.aberto);
+  $('#btn-perto').hidden = !tela && !tvNaSala();
+  $('#btn-perto').innerHTML = icon(perto ? 'zoom-out' : 'zoom-in');
+  $('#btn-perto').title = perto ? 'Ver o cômodo inteiro' : 'Chegar perto da tela';
+  $('#btn-perto').setAttribute('aria-label', $('#btn-perto').title);
   const wasOn = sala?.visivel;
   sala?.mostrar(on);
   if (on && !wasOn && !store.get('dicaSala', false)) $('#sala-dica').hidden = false;
@@ -2490,8 +2684,39 @@ function renderCena() {
   if (on) {
     sala.sincronizar();
     sala.atualizarTv();
+    renderMapa();
   }
   renderClima();
+}
+
+// A planta da casa: em que cômodo está cada um. Clicar leva para lá.
+function renderMapa() {
+  const gente = sortedParticipants().filter((p) => p.voice === state.voice);
+  const html = COMODOS.map((c) => {
+    const la = gente.filter((p) => p.comodo === c.id);
+    const live = la.some((p) => screenCountOf(p.id));
+    const quem = la.map((p) => (p.id === state.me.id ? 'você' : p.name)).join(', ');
+    const pontos = la.slice(0, 5).map((p) => `<i data-speaker="${p.id}" style="--c:${limpo(p.color)}"></i>`).join('');
+    return `<button type="button" data-comodo="${c.id}" class="${la.length ? 'acesa' : ''}" aria-current="${c.id === state.comodo}" title="${c.nome}: ${limpo(quem) || 'vazio'}. Tem ${c.jogo}">${icon(c.icone)}<span>${c.nome}</span><em>${pontos}${la.length > 5 ? `+${la.length - 5}` : ''}</em>${live ? '<b class="live-dot"></b>' : ''}</button>`;
+  }).join('');
+  const mapa = $('#casa-mapa');
+  if (mapa.dataset.html !== html) {
+    const foco = document.activeElement?.closest?.('#casa-mapa [data-comodo]')?.dataset.comodo;
+    mapa.dataset.html = html;
+    mapa.innerHTML = html;
+    if (foco) $(`[data-comodo="${foco}"]`, mapa)?.focus();
+  }
+  $$('.sala-porta').forEach((el, i) => {
+    const c = COMODOS[indiceDe(state.comodo) + (i ? 1 : -1)];
+    if (!c) return;
+    const n = gente.filter((p) => p.comodo === c.id).length;
+    const porta = `${i ? '' : icon('volta')}<span>${c.nome}</span>${n ? `<b>${n}</b>` : ''}${i ? icon('vai') : ''}`;
+    if (el.dataset.html !== porta) {
+      el.innerHTML = el.dataset.html = porta;
+      sala.medir();
+    }
+    el.setAttribute('aria-label', `Ir para ${c.nome}`);
+  });
 }
 
 // ---------- clima ----------
@@ -2579,10 +2804,13 @@ function bindSala() {
     const b = e.target.closest('[data-emote]');
     if (b) sala?.reagir(b.dataset.emote);
   });
-  $('#modo').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-modo]');
-    if (b) setCena(b.dataset.modo);
+  $('#casa-mapa').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-comodo]');
+    if (b) mudarComodo(b.dataset.comodo);
   });
+  $$('.sala-porta').forEach((el, i) => el.addEventListener('click', () => sala?.sairPelaPorta(i ? 1 : -1)));
+  $('#btn-chamar').addEventListener('click', chamarTodos);
+  $('#btn-perto').addEventListener('click', mudarPerto);
   $('#sala-dica-x').addEventListener('click', closeSalaHint);
   $('#btn-distancia').addEventListener('click', () => {
     settings.distancia = !settings.distancia;
@@ -2590,7 +2818,7 @@ function bindSala() {
     renderCena();
     applyVolumes();
     if (settings.distancia) sala?.mostrarAlcance();
-    toast(settings.distancia ? 'Perto, a voz chega inteira; no outro canto da sala, baixinha.' : 'Todo mundo no mesmo volume, não importa onde está.', { timeout: 4000 });
+    toast(settings.distancia ? 'Perto, a voz chega inteira; no outro canto do cômodo, baixinha.' : 'Todo mundo do cômodo no mesmo volume.', { timeout: 4000 });
   });
   const openVideoTab = () => {
     $('#room').classList.remove('side-hidden');
@@ -2740,6 +2968,7 @@ function updateTile(key, tile) {
     }
   }
 
+  if (state.comodo) actions = actions.filter((a) => a !== 'pin' && a !== 'unpin');
   tile.el.classList.toggle('screen', type === 's');
   tile.el.classList.toggle('pinned', state.pinned.includes(key));
   tile.el.classList.toggle('mirror', mirror);
@@ -2794,6 +3023,8 @@ function tileAction(key, act, tile) {
     if (local.screens.has(id)) {
       state.previewing.delete(id);
       renderStage();
+    } else if (state.comodo) {
+      fecharTelao();
     } else {
       unwatch(id);
     }
@@ -2976,7 +3207,8 @@ function fitTiles(box, n) {
 
 function renderLivebar() {
   const bar = $('#livebar');
-  const list = screenList();
+  // Na casa, as telas dos outros se abrem pelo boneco; aqui fica só a minha, para eu poder parar.
+  const list = screenList().filter((s) => !state.comodo || s.mine);
   bar.hidden = !list.length;
   bar.replaceChildren(
     ...list.map((s) => {
@@ -2989,7 +3221,7 @@ function renderLivebar() {
       const buttons = [];
       if (s.mine) {
         if (s.starting) buttons.push(['', 'Iniciando…', 'ghost', true]);
-        else buttons.push([state.previewing.has(s.id) ? 'hide' : 'preview', state.previewing.has(s.id) ? 'Esconder' : 'Ver', 'ghost']);
+        else if (!state.comodo) buttons.push([state.previewing.has(s.id) ? 'hide' : 'preview', state.previewing.has(s.id) ? 'Esconder' : 'Ver', 'ghost']);
         buttons.push(['stop', 'Parar', 'danger']);
       } else {
         buttons.push(state.watching.has(s.id) ? ['unwatch', 'Fechar', 'ghost'] : ['watch', 'Assistir', '']);
@@ -3528,8 +3760,8 @@ function renderView() {
   if (voiceView) {
     const here = sortedParticipants().filter((p) => p.voice === ch.id).length;
     $('#text-title').textContent = ch.name;
-    $('#text-icon').innerHTML = icon('volume');
-    $('#view-sub').textContent = here > 1 ? `${here} pessoas` : 'só você por enquanto';
+    $('#text-icon').innerHTML = icon(ch.modelo === 'casa' ? 'house' : 'volume');
+    $('#view-sub').textContent = `${state.comodo ? `${comodoDe(state.comodo).nome} · ` : ''}${here > 1 ? `${here} pessoas` : 'só você por enquanto'}${state.comodo && here > 1 ? ' na casa' : ''}`;
   } else {
     $('#text-title').textContent = ch.kind === 'dm' ? dmOther(ch).name : ch.name;
     $('#text-icon').innerHTML = icon(ch.kind === 'dm' ? 'at' : 'hash');
@@ -3544,6 +3776,23 @@ function renderView() {
   // O chat ao lado é o da sala de voz: só existe dentro de uma.
   $('#tab-chat').hidden = !state.voice;
   if (!state.voice && state.tab === 'chat') setTab('people');
+}
+
+// A casa na lista: seis janelinhas, uma por cômodo, com a cor de quem está em cada um.
+function casinhaEl(members) {
+  const span = document.createElement('span');
+  span.className = 'casinha';
+  span.classList.toggle('acesa', members.length > 0);
+  for (const c of COMODOS) {
+    const pane = document.createElement('i');
+    const p = members.find((m) => m.comodo === c.id);
+    if (p) {
+      pane.style.setProperty('--c', p.color);
+      pane.dataset.speaker = p.id;
+    }
+    span.append(pane);
+  }
+  return span;
 }
 
 // A janela da sala na lista: cada vidro tem a cor de alguém que está lá dentro. Vazia, fica apagada.
@@ -3594,15 +3843,19 @@ function renderChannels() {
       row.classList.toggle('active', ch.id === view?.id);
       row.classList.toggle('connected', ch.id === state.voice);
       row.classList.toggle('unread', kind === 'text' && isUnread(ch));
-      const playing = state.musics.get(ch.id)?.playing ? icon('tvplay', 'ch-music') : '';
+      const playing = [...state.musics].some(([lugar, m]) => m.playing && lugar.split('/')[0] === ch.id) ? icon('tvplay', 'ch-music') : '';
       row.innerHTML = `<button class="ch" type="button" data-channel="${ch.id}">${kind === 'voice' ? '' : icon('hash')}<span class="ch-name"></span>${playing}</button><button class="icon-btn sm ch-edit" type="button" data-edit="${ch.id}" aria-label="Editar canal" title="Editar canal">${icon('settings')}</button>`;
       $('.ch-name', row).textContent = ch.name;
       if (kind !== 'voice') {
         group.append(row);
         continue;
       }
+      const casa = ch.modelo === 'casa';
       const members = sortedParticipants().filter((p) => p.voice === ch.id);
-      $('.ch', row).prepend(windowEl(members));
+      // Na casa, quem está junto aparece junto.
+      if (casa) members.sort((a, b) => indiceDe(a.comodo) - indiceDe(b.comodo));
+      $('.ch', row).prepend(casa ? casinhaEl(members) : windowEl(members));
+      if (casa) $('.ch', row).title = 'Casa: vários cômodos com jogos; só quem está no mesmo cômodo se ouve';
       const card = document.createElement('div');
       card.className = 'quarto';
       card.classList.toggle('acesa', members.length > 0);
@@ -3630,12 +3883,22 @@ function renderChannels() {
         ]
           .filter(Boolean)
           .join('');
-        li.innerHTML = `<div class="avatar"></div><span class="ch-member-name"></span><span class="ch-member-icons">${icons}</span>`;
+        const comodo = casa && comodoDe(p.comodo);
+        li.innerHTML = `<div class="avatar"></div><span class="ch-member-name"></span>${comodo ? `<span class="ch-comodo" title="${comodo.nome}">${icon(comodo.icone)}</span>` : ''}<span class="ch-member-icons">${icons}</span>`;
         paintAvatar($('.avatar', li), p);
         $('.ch-member-name', li).textContent = p.name;
         ul.append(li);
       }
       card.append(ul);
+    }
+    // Servidor de antes das casas: um clique para o admin experimentar.
+    if (kind === 'voice' && state.account?.admin && !sortedChannels('voice').some((c) => c.modelo === 'casa')) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'criar-casa';
+      b.dataset.addCasa = '';
+      b.innerHTML = `${icon('house')}<span><strong>Criar uma casa</strong><small>Cômodos, jogos e papo enquanto a galera chega</small></span>`;
+      group.append(b);
     }
     return group;
   });
@@ -3654,7 +3917,7 @@ function renderVoiceStatus() {
   $('#voice-status').hidden = !voice;
   if (voice) {
     const where = state.dm || voice.serverId !== currentServer()?.id ? ` · ${state.servers.get(voice.serverId)?.name || ''}` : '';
-    $('#voice-status-name').textContent = `${voice.name}${where}`;
+    $('#voice-status-name').textContent = `${voice.name}${state.comodo ? ` · ${comodoDe(state.comodo).nome}` : ''}${where}`;
   }
 }
 
@@ -3732,7 +3995,7 @@ function onChannelRemoved(id) {
   const ch = state.channels.get(id);
   state.channels.delete(id);
   if (state.dmView === id) state.dmView = null;
-  state.musics.delete(id);
+  for (const lugar of [...state.musics.keys()]) if (lugar.split('/')[0] === id) state.musics.delete(lugar);
   chats.delete(id);
   for (const view of chatViews) if (view.channelId === id) view.channelId = null;
   if (state.voice === id) {
@@ -4254,11 +4517,14 @@ function openLightbox(img) {
 
 let channelEditing = null;
 
-function openChannelDialog({ kind, channel }) {
+function openChannelDialog({ kind, channel, modelo = 'palco' }) {
   channelEditing = channel ? { id: channel.id } : { kind };
+  const voz = (channel?.kind || kind) === 'voice';
+  $('#channel-modelo').hidden = !voz;
+  $(`#channel-modelo input[value="${channel?.modelo || modelo}"]`).checked = true;
   const what = (channel?.kind || kind) === 'voice' ? 'de voz' : 'de texto';
   $('#channel-title').textContent = channel ? `Editar canal ${what}` : `Criar canal ${what}`;
-  $('#channel-name').value = channel?.name || '';
+  $('#channel-name').value = channel?.name || (voz && modelo === 'casa' ? 'Casa' : '');
   $('#channel-name').placeholder = (channel?.kind || kind) === 'voice' ? 'Ex.: Duo, Flex, Resenha' : 'Ex.: comps, prints, memes';
   $('#channel-save').textContent = channel ? 'Salvar' : 'Criar canal';
   $('#channel-delete').hidden = !channel;
@@ -4278,6 +4544,7 @@ function bindChannels() {
     if (dmUser) return send({ type: 'dm:open', userId: dmUser.dataset.dmUser });
     const add = e.target.closest('[data-add]');
     if (add) return openChannelDialog({ kind: add.dataset.add });
+    if (e.target.closest('[data-add-casa]')) return openChannelDialog({ kind: 'voice', modelo: 'casa' });
     const edit = e.target.closest('[data-edit]');
     if (edit) return openChannelDialog({ channel: state.channels.get(edit.dataset.edit) });
     // Clicar em quem está numa sala de voz abre as opções da pessoa em Pessoas.
@@ -4295,8 +4562,9 @@ function bindChannels() {
     e.preventDefault();
     const name = $('#channel-name').value.trim();
     if (!name) return;
-    if (channelEditing.id) send({ type: 'channel:update', id: channelEditing.id, name });
-    else send({ type: 'channel:create', kind: channelEditing.kind, name, serverId: currentServer()?.id });
+    const modelo = $('#channel-modelo input:checked').value;
+    if (channelEditing.id) send({ type: 'channel:update', id: channelEditing.id, name, modelo });
+    else send({ type: 'channel:create', kind: channelEditing.kind, name, modelo, serverId: currentServer()?.id });
     $('#channel-dialog').close();
   });
   $('#channel-cancel').addEventListener('click', () => $('#channel-dialog').close());
@@ -4640,15 +4908,16 @@ function linkify(el, text) {
 
 // ---------- vídeos do YouTube ----------
 
-function onMusic(channelId, m) {
-  state.musics.set(channelId, m);
-  if (channelId === state.voice) syncMusic();
+// lugar: a sala de voz ou, numa casa, o cômodo (cada um tem os seus vídeos).
+function onMusic(lugar, m) {
+  state.musics.set(lugar, m);
+  if (lugar === meuLugar()) syncMusic();
   renderChannels();
 }
 
 // Cada sala de voz tem os seus vídeos; o player toca os da sala em que estou (nenhum, fora delas).
 function syncMusic() {
-  state.music = (state.voice && state.musics.get(state.voice)) || null;
+  state.music = (state.voice && state.musics.get(meuLugar())) || null;
   music?.setState(state.music);
   renderMusic();
 }
@@ -4699,11 +4968,11 @@ function renderVideoPlace() {
   const onTv = tvNaSala();
   const onStage = !onTv && state.videoOnStage && !!state.voice && !naSala();
   $('#yt-slot').classList.toggle('away', onTv || onStage);
-  $('#yt-away-text').textContent = onTv ? 'Está passando na TV da sala.' : 'O vídeo está no palco.';
+  $('#yt-away-text').textContent = onTv ? 'Está passando na TV do cômodo.' : 'O vídeo está no palco.';
   const tv = naSala();
-  $('#yt-pin').title = tv ? 'Passar na TV da sala' : 'Levar para o palco, junto das telas e das pessoas (lá dá para fixar)';
-  $('#yt-pin').setAttribute('aria-label', tv ? 'Passar na TV da sala' : 'Levar para o palco');
-  $('#yt-pin').hidden = !state.music?.current || !state.voice || onTv || onStage;
+  $('#yt-pin').title = tv ? 'Passar na TV do cômodo' : 'Levar para o palco, junto das telas e das pessoas (lá dá para fixar)';
+  $('#yt-pin').setAttribute('aria-label', tv ? 'Passar na TV do cômodo' : 'Levar para o palco');
+  $('#yt-pin').hidden = !state.music?.current || !state.voice || onTv || onStage || !!telaNoTelao();
   $('#sala-tv .tv-dica').textContent = state.music?.current ? 'Ver aqui na TV' : 'Colocar um vídeo';
 }
 
@@ -4735,7 +5004,7 @@ function fmtTime(seconds) {
 function videoSlot() {
   const ghost = $('.drag-ghost.video-tile');
   if (ghost) return { el: ghost, clip: null, stage: true, floating: true };
-  if (tvNaSala()) return { el: $('#sala-tv'), clip: null, stage: false, tv: true };
+  if (tvNaSala()) return $('#sala').classList.contains('tela-aberta') ? { el: $('#sala-tv'), clip: null, stage: false, tv: true } : null;
   if (state.videoOnStage && !$('#stage').hidden && !naSala()) {
     const tile = tiles.get(VIDEO_KEY);
     if (tile?.el.isConnected) {
@@ -4822,7 +5091,7 @@ function syncVideoBox() {
 // dá para fixar, arrastar, pôr em tela cheia ou mandar de volta para a aba Vídeo.
 function bringVideoToStage() {
   if (!state.voice) return toast('Entre numa sala de voz para levar o vídeo ao palco.');
-  if (cenaAtual() === 'sala') state.videoNoPainel = false;
+  if (ehCasa()) state.videoNoPainel = false;
   else state.videoOnStage = true;
   showView(state.voice);
   renderMusic();
@@ -5570,7 +5839,7 @@ async function install() {
 
 function sound(kind) {
   if (!audioCtx || state.deafened) return;
-  const notes = { join: [523, 784], leave: [784, 523], on: [660], off: [440] }[kind];
+  const notes = { join: [523, 784], leave: [784, 523], on: [660], off: [440], porta: [294, 392], campainha: [988, 784, 988, 784] }[kind];
   const t0 = audioCtx.currentTime;
   notes.forEach((freq, i) => {
     const osc = audioCtx.createOscillator();
@@ -5587,9 +5856,11 @@ function sound(kind) {
   });
 }
 
-function toast(text, { action, onAction, timeout = 5000 } = {}) {
+// chave: para tirar o aviso antes da hora, quando ele deixa de fazer sentido (ver tirarAviso).
+function toast(text, { action, onAction, timeout = 5000, chave = '' } = {}) {
   const el = document.createElement('div');
   el.className = 'toast';
+  el.dataset.chave = chave;
   const span = document.createElement('span');
   span.textContent = text;
   el.append(span);
@@ -5613,6 +5884,10 @@ function toast(text, { action, onAction, timeout = 5000 } = {}) {
   el.append(close);
   $('#toasts').append(el);
   setTimeout(() => el.remove(), timeout);
+}
+
+function tirarAviso(chave) {
+  for (const el of $$('#toasts .toast')) if (el.dataset.chave === chave) el.remove();
 }
 
 // Por último, depois que todas as variáveis do módulo já existem.

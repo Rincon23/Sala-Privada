@@ -10,6 +10,7 @@
 // público e descobre o nosso quando a gente bate nele. Essa espera custava 1 s em cada negociação.
 
 const CONNECT_TIMEOUT_MS = 15000;
+const FIRST_CONNECT_MS = 7000;
 const TRACK_TIMEOUT_MS = 10000;
 const API_TIMEOUT_MS = 20000; // o servidor desiste do Cloudflare em 15 s; aqui é para a rede que sumiu no meio
 // O Cloudflare encerra sozinho (410) uma sessão que ficou uns 20 s sem nenhuma mídia. Entrar numa sala vazia
@@ -80,6 +81,10 @@ export class RtcApi {
   }
 }
 
+// Quase sempre conecta em menos de 3 s. Se a primeira tentativa emperra, vale mais abrir outra logo do que
+// esperar; se a segunda também demora, é a rede que é lenta, e aí ela ganha o prazo inteiro.
+let connectMs = FIRST_CONNECT_MS;
+
 function waitConnected(pc) {
   if (pc.connectionState === 'connected') return Promise.resolve();
   return new Promise((resolve, reject) => {
@@ -90,6 +95,7 @@ function waitConnected(pc) {
     const check = () => {
       if (pc.connectionState === 'connected') {
         cleanup();
+        connectMs = FIRST_CONNECT_MS;
         resolve();
       } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
         cleanup();
@@ -98,8 +104,9 @@ function waitConnected(pc) {
     };
     const timer = setTimeout(() => {
       cleanup();
+      connectMs = CONNECT_TIMEOUT_MS;
       reject(codedError('Demorou demais para conectar ao servidor de mídia', 'connect_timeout'));
-    }, CONNECT_TIMEOUT_MS);
+    }, connectMs);
     pc.addEventListener('connectionstatechange', check);
   });
 }
@@ -394,12 +401,23 @@ export class SfuConnection extends EventTarget {
         // Se a resposta não chegou ao Cloudflare, ele recusa tudo depois ("esperando uma resposta").
         throw Object.assign(err, { broken: true });
       }
+      this.watchConnect(pc);
     }
     const got = await Promise.all(arrivals);
     results.forEach((t, i) => {
       if (t.errorCode) got.push({ trackName: t.trackName || items[i]?.trackName, error: codedError(t.errorDescription || t.errorCode, t.errorCode) });
     });
     return got;
+  }
+
+  // A faixa "chega" assim que a negociação acaba, mesmo que o caminho da mídia nunca se forme. Sem este vigia,
+  // uma conexão que emperra no começo deixava a pessoa sem ouvir ninguém até recarregar a página.
+  watchConnect(pc) {
+    if (this.watched === pc) return;
+    this.watched = pc;
+    waitConnected(pc).catch((err) => {
+      if (this.pc === pc) this.fail(Object.assign(err, { broken: true }));
+    });
   }
 
   closeTracks(mids) {
