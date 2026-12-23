@@ -1,14 +1,23 @@
 // Service worker: guarda a casca do app para abrir rápido e permitir instalar.
 // Sempre tenta a rede primeiro, então atualizações aparecem na hora.
-const CACHE = 'sala-privada-v3';
+const CACHE = 'sala-privada-v4';
 const SHELL = [
   '/',
   '/app.css',
   '/js/app.js',
-  '/js/rtc.js',
-  '/js/music.js',
-  '/js/icons.js',
+  '/js/ambiente.js',
+  '/js/azulejo.js',
+  '/js/cena.js',
+  '/js/climas.js',
+  '/js/drag.js',
   '/js/explain.js',
+  '/js/fachada.js',
+  '/js/icons.js',
+  '/js/music.js',
+  '/js/navegador.js',
+  '/js/rtc.js',
+  '/js/sala.js',
+  '/js/wav.js',
   '/manifest.webmanifest',
   '/icons/icon.svg',
   '/icons/icon-192.png',

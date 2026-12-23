@@ -55,6 +55,18 @@ const DM_TTL_DAYS = Number(process.env.DM_TTL_DAYS) || 7;
 // Ícones que o host escolhe para cada servidor (desenhos em public/js/icons.js).
 const SERVER_ICONS = new Set(['gamepad', 'meeting', 'chat', 'tvplay', 'music', 'star', 'heart', 'book', 'code', 'trophy', 'rocket', 'coffee']);
 const HISTORY_PAGE = 50;
+// A sala em 3D (public/js/cena.js): tamanho do chão e lugares onde quem chega aparece, em volta do tapete.
+const SPACE = { x: 5.2, z: 4.2 };
+const SPAWNS = [[0, 2.5], [-1.4, 2.7], [1.4, 2.7], [-0.7, 3.4], [0.8, 3.4], [-1.5, -1.6], [1.4, -1.6], [0, -1.9], [-2.3, 3.4], [2.2, 3.5], [-0.8, -2.5], [0.9, -2.5]];
+const SEATS_MAX = 16;
+// Climas da sala (public/js/climas.js), reações que voam na sala e reações nas mensagens.
+const CLIMAS = new Set(['abajur', 'cinema', 'chuva', 'tarde', 'manha', 'festa']);
+const EMOTES = new Set(['❤️', '😂', '👏', '🔥', '😮', '💀', 'pulo']);
+const CHAT_REACTIONS = new Set(['❤️', '😂', '👍', '🔥', '😮', '💀']);
+// Passe de visita: entra só com um nome, sem conta, até a hora que o admin escolheu.
+const PASS_MAX_MS = 7 * 86_400_000;
+const PASSES_MAX = 5;
+const PASS_GUESTS_MAX = 20;
 // Anexos que o navegador mostra direto no chat; o resto só baixa (um HTML ou SVG aberto aqui rodaria código no site).
 const INLINE_TYPES = new Set([
   'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif',
@@ -234,7 +246,10 @@ function publicParticipant(p) {
     admin: !!p.admin,
     host: !!p.host,
     muted: !!users.get(p.userId)?.muted,
+    guest: !!users.get(p.userId)?.guest,
     avatar: avatarUrl(users.get(p.userId)),
+    pos: p.pos || null,
+    speaking: !!p.speaking,
   };
 }
 
@@ -344,7 +359,9 @@ function handleJoin(ws, msg) {
   p.userId = user.id;
   p.admin = isAdmin(user);
   p.host = isHost(user);
-  p.device = ws.device;
+  // O Brave se apresenta igual ao Chrome; quem sabe a diferença é o app. Só para o log.
+  const browser = typeof msg.browser === 'string' && /^[A-Za-z ]{2,20}$/.test(msg.browser) ? msg.browser : 'Chrome';
+  p.device = ws.device?.replace('Chrome/Brave', browser);
   p.micOn = !!msg.micOn && !user.muted;
   p.deafened = !!msg.deafened;
   ws.pid = p.id;
@@ -409,15 +426,27 @@ function voiceMembers(channelId) {
   return [...participants.values()].filter((p) => p.voice === channelId);
 }
 
+// Onde a pessoa aparece na sala: o primeiro lugar livre em volta do tapete.
+function spawnIn(channelId, p) {
+  const others = voiceMembers(channelId).filter((o) => o !== p && o.pos);
+  const free = SPAWNS.find(([x, z]) => others.every((o) => Math.hypot(o.pos.x - x, o.pos.z - z) > 0.6));
+  const [x, z] = free || SPAWNS[Math.floor(Math.random() * SPAWNS.length)];
+  return { x, z, seat: -1 };
+}
+
 // Entra numa sala de voz (ou sai, com null). O que a pessoa transmitia na sala anterior acaba.
 function moveVoice(p, channelId) {
   const from = p.voice;
   if (from === channelId) return;
   p.voice = channelId;
   if (!channelId) p.connecting = false;
+  p.speaking = false;
+  p.pos = channelId ? spawnIn(channelId, p) : null;
   dropStreams(p);
   broadcast({ type: 'participant:updated', participant: publicParticipant(p) });
   if (channelId) {
+    // De fora ninguém recebe quem andou para onde: quem chega recebe o lugar de cada um agora.
+    for (const o of voiceMembers(channelId)) if (o !== p && o.pos) send(p.ws, { type: 'space:pos', id: o.id, pos: o.pos });
     log('INFO', who(p), `entrou na sala de voz "${channels.get(channelId).name}"`);
     clearTimeout(emptyTimers.get(channelId));
     emptyTimers.delete(channelId);
@@ -442,6 +471,12 @@ function wipeRoom(channelId) {
   emptyTimers.delete(channelId);
   const c = channels.get(channelId);
   if (c?.kind !== 'voice' || voiceMembers(channelId).length) return;
+  // O clima que alguém escolheu vale enquanto tem gente; vazia, a sala volta a seguir o relógio.
+  if (c.clima) {
+    c.clima = null;
+    saveChannels();
+    broadcastChannel(channelId, { type: 'channel:updated', channel: publicChannel(c) });
+  }
   const list = messages.get(channelId) || [];
   const m = musics.get(channelId);
   const videos = m ? (m.current ? 1 : 0) + m.queue.length : 0;
@@ -757,7 +792,9 @@ const isAdmin = (user) => isHost(user) || !!user?.admin;
 const userByEmail = (email) => [...users.values()].find((u) => u.email === email);
 
 function publicUser(u) {
-  return { id: u.id, email: u.email, name: u.name, admin: isAdmin(u), host: isHost(u), verified: !!u.verified, muted: !!u.muted, avatar: avatarUrl(u), createdAt: u.createdAt };
+  const out = { id: u.id, email: u.email, name: u.name, admin: isAdmin(u), host: isHost(u), verified: !!u.verified, muted: !!u.muted, avatar: avatarUrl(u), createdAt: u.createdAt };
+  if (u.guest) Object.assign(out, { guest: true, guestUntil: u.guestUntil });
+  return out;
 }
 
 // A versão no endereço deixa o navegador guardar a foto para sempre e buscar a nova quando ela muda.
@@ -1010,7 +1047,10 @@ const newInvite = () => randomBytes(6).toString('base64url').replace(/[-_]/g, 'x
 function publicServer(s, p) {
   const out = { id: s.id, name: s.name, icon: s.icon || null, createdAt: s.createdAt, members: s.members };
   // O convite fica com quem cuida da sala; a lista de banidos, só com o host.
-  if (p?.admin || p?.host) out.invite = s.invite;
+  if (p?.admin || p?.host) {
+    out.invite = s.invite;
+    out.passes = livePasses(s).map(({ code, exp, by, guests }) => ({ code, exp, by, guests }));
+  }
   if (p?.host) out.banned = s.banned;
   return out;
 }
@@ -1024,6 +1064,49 @@ function canSee(p, serverId) {
 }
 
 const serverByInvite = (code) => (code ? [...servers.values()].find((s) => s.invite === code) : null) || null;
+
+// ---------- passe de visita ----------
+// Quem abre /visita/CODIGO só escolhe um nome e entra, sem e-mail nem senha. A visita é uma conta
+// temporária: quando o passe vence ela sai de tudo sozinha. Gostou, vira conta de verdade no mesmo servidor.
+
+const livePasses = (s) => (s.passes || []).filter((x) => x.exp > Date.now());
+
+function passByCode(value) {
+  const m = /visita[=/]([\w-]{4,32})/.exec(String(value ?? ''));
+  const code = (m ? m[1] : String(value ?? '')).trim().slice(0, 32);
+  if (!code) return null;
+  for (const s of servers.values()) {
+    const pass = livePasses(s).find((x) => x.code === code);
+    if (pass) return { server: s, pass };
+  }
+  return null;
+}
+
+// Tira do ar as visitas que já venceram (as mensagens delas ficam, com o nome).
+function sweepGuests() {
+  const now = Date.now();
+  const gone = [...users.values()].filter((u) => u.guest && !(u.guestUntil > now));
+  let stale = false;
+  for (const s of servers.values()) {
+    const live = livePasses(s);
+    if (live.length !== (s.passes || []).length) {
+      s.passes = live;
+      stale = true;
+    }
+  }
+  for (const u of gone) {
+    users.delete(u.id);
+    endLogins(u.id);
+    kickUser(u.id, 'Seu passe de visita acabou. Peça outro ou crie sua conta.');
+    for (const s of servers.values()) s.members = s.members.filter((id) => id !== u.id);
+  }
+  if (gone.length) saveUsers();
+  if (gone.length || stale) {
+    saveServers();
+    refreshDirectories();
+  }
+  if (gone.length) log('INFO', null, `${gone.length} visita${gone.length === 1 ? '' : 's'} foi embora (o passe venceu)`);
+}
 
 // Aceita o código sozinho ou o link inteiro (…/convite/CODIGO ou …#convite=CODIGO).
 function cleanInvite(value) {
@@ -1046,7 +1129,7 @@ function canSeeChannel(p, channelId) {
 
 // Duas contas podem conversar no privado se estão num mesmo servidor (o host fala com todos).
 function canDm(a, b) {
-  if (!a || !b || a.id === b.id) return false;
+  if (!a || !b || a.id === b.id || a.guest || b.guest) return false;
   if (isHost(a) || isHost(b)) return true;
   return [...servers.values()].some((s) => s.members.includes(a.id) && s.members.includes(b.id));
 }
@@ -1114,6 +1197,7 @@ function addChannel(serverId, kind, name, createdBy) {
 
 function publicChannel(c) {
   const out = { id: c.id, serverId: c.serverId, kind: c.kind, name: c.name, position: c.position, createdAt: c.createdAt, lastTs: messages.get(c.id)?.at(-1)?.ts || 0 };
+  if (c.kind === 'voice') out.clima = CLIMAS.has(c.clima) ? c.clima : null;
   if (c.kind === 'dm') {
     out.members = c.members;
     out.names = Object.fromEntries(c.members.map((id) => [id, users.get(id)?.name || 'Conta apagada']));
@@ -1170,6 +1254,25 @@ function onDisk(what, task) {
 
 function saveChannels() {
   return onDisk('a lista de canais', () => writeFile(CHANNELS_FILE, JSON.stringify([...channels.values()])));
+}
+
+// Reagir mexe numa mensagem já gravada. Várias reações seguidas viram uma gravação só.
+const lateRewrites = new Map(); // id do canal -> timer
+
+function rewriteSoon(channelId) {
+  if (lateRewrites.has(channelId)) return;
+  lateRewrites.set(channelId, setTimeout(() => {
+    lateRewrites.delete(channelId);
+    if (channels.has(channelId)) rewriteMessages(channelId);
+  }, 3000));
+}
+
+function flushRewrites() {
+  for (const [channelId, timer] of lateRewrites) {
+    clearTimeout(timer);
+    if (channels.has(channelId)) rewriteMessages(channelId);
+  }
+  lateRewrites.clear();
 }
 
 function rewriteMessages(channelId) {
@@ -1297,6 +1400,7 @@ const handlers = {
   update(p, msg) {
     if (typeof msg.micOn === 'boolean') p.micOn = msg.micOn && !users.get(p.userId)?.muted;
     if (typeof msg.deafened === 'boolean') p.deafened = msg.deafened;
+    if (!p.micOn) p.speaking = false;
     // O nome é o da conta: trocar aqui troca para sempre.
     const name = msg.name !== undefined && cleanName(msg.name);
     const user = users.get(p.userId);
@@ -1319,7 +1423,90 @@ const handlers = {
     }
     // Quem entra ainda não está ouvindo nem falando: os outros veem "conectando" até o app avisar.
     p.connecting = !!id && !!msg.connecting;
+    // Uma conta, um lugar: entrar pelo celular tira a voz do computador (as duas juntas davam eco, e uma
+    // aba que caiu ficava aparecendo como uma segunda pessoa até o servidor perceber).
+    if (id) {
+      const mine = [...participants.values()].filter((o) => o !== p && o.userId === p.userId && o.voice);
+      // Este aparelho só acordou e está voltando sozinho para onde estava: não derruba o que a pessoa está usando agora.
+      if (msg.again && mine.some((o) => o.online)) {
+        return send(p.ws, { type: 'voice:ended', text: 'Você está na sala de voz por outro aparelho ou outra aba.' });
+      }
+      for (const o of mine) {
+        moveVoice(o, null);
+        send(o.ws, { type: 'voice:ended', text: 'Você entrou na sala de voz por outro aparelho ou outra aba.' });
+      }
+    }
     moveVoice(p, id);
+  },
+
+  // Andou (ou sentou) na sala em 3D. Só vai o destino: cada app anima o caminho até lá.
+  'space:move'(p, msg) {
+    const x = Number(msg.x);
+    const z = Number(msg.z);
+    if (!p.voice || !Number.isFinite(x) || !Number.isFinite(z)) return;
+    const limit = (v, max) => Math.round(Math.max(-max, Math.min(max, v)) * 100) / 100;
+    const seat = Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat < SEATS_MAX ? msg.seat : -1;
+    // Dois no mesmo lugar do sofá não dá: fica com quem sentou primeiro.
+    if (seat >= 0 && voiceMembers(p.voice).some((o) => o !== p && o.pos?.seat === seat)) {
+      return send(p.ws, { type: 'space:pos', id: p.id, pos: p.pos });
+    }
+    p.pos = { x: limit(x, SPACE.x), z: limit(z, SPACE.z), seat };
+    broadcastVoice(p.voice, { type: 'space:pos', id: p.id, pos: p.pos }, p.id);
+  },
+
+  // Uma reação que voa na sala (ou um pulo).
+  emote(p, msg) {
+    const now = Date.now();
+    if (!p.voice || !EMOTES.has(msg.e) || now - (p.lastEmote || 0) < 200) return;
+    p.lastEmote = now;
+    broadcastVoice(p.voice, { type: 'emote', id: p.id, e: msg.e }, p.id);
+  },
+
+  // Começou ou parou de falar: quem está fora da sala vê a janela dela acender mais forte.
+  speaking(p, msg) {
+    const on = !!p.voice && p.micOn && !!msg.on;
+    if (on === !!p.speaking) return;
+    p.speaking = on;
+    if (p.voice) broadcastChannel(p.voice, { type: 'speaking', id: p.id, on });
+  },
+
+  typing(p, msg) {
+    const id = String(msg.channelId ?? '');
+    const now = Date.now();
+    if (!canSeeChannel(p, id) || now - (p.lastTyping || 0) < 1000) return;
+    p.lastTyping = now;
+    const data = { type: 'typing', channelId: id, id: p.id, name: p.name };
+    for (const o of participants.values()) if (o !== p && canSeeChannel(o, id)) send(o.ws, data);
+  },
+
+  // A luz da sala é de todos: quem está dentro troca, e muda para todo mundo.
+  'room:clima'(p, msg) {
+    const c = channels.get(p.voice);
+    const clima = msg.clima === null ? null : String(msg.clima ?? '');
+    if (!c || (clima !== null && !CLIMAS.has(clima)) || (c.clima || null) === clima) return;
+    const now = Date.now();
+    if (now - (p.lastClima || 0) < 500) return;
+    p.lastClima = now;
+    c.clima = clima;
+    saveChannels();
+    broadcastChannel(c.id, { type: 'channel:updated', channel: publicChannel(c) });
+    broadcastVoice(c.id, { type: 'room:clima', by: p.name, clima }, p.id);
+  },
+
+  // Reagir a uma mensagem (ou tirar a reação).
+  'chat:react'(p, msg) {
+    const channelId = String(msg.channelId ?? '');
+    const m = canSeeChannel(p, channelId) && messages.get(channelId)?.find((x) => x.id === msg.id);
+    if (!m || !CHAT_REACTIONS.has(msg.e)) return;
+    const all = { ...m.reactions };
+    const mine = authorKey(p);
+    const list = all[msg.e] || [];
+    all[msg.e] = list.includes(mine) ? list.filter((a) => a !== mine) : [...list, mine];
+    if (!all[msg.e].length) delete all[msg.e];
+    if (Object.keys(all).length) m.reactions = all;
+    else delete m.reactions;
+    broadcastChannel(channelId, { type: 'chat:reactions', channelId, id: m.id, reactions: all });
+    rewriteSoon(channelId);
   },
 
   // O app avisa quando a voz terminou de conectar (ou voltou a conectar).
@@ -1392,6 +1579,7 @@ const handlers = {
 
   // Entrar num servidor com o código (ou link) de convite.
   'server:join'(p, msg) {
+    if (users.get(p.userId)?.guest) return send(p.ws, { type: 'invite:error', text: 'Quem está de visita não entra em outros servidores. Crie sua conta primeiro.' });
     const now = Date.now();
     p.inviteTries = (p.inviteTries || []).filter((at) => at > now - 10 * 60_000);
     if (p.inviteTries.length >= 10) return send(p.ws, { type: 'invite:error', text: 'Muitos códigos errados. Espere uns 10 minutos.' });
@@ -1410,6 +1598,32 @@ const handlers = {
       for (const other of participants.values()) if (canSee(other, s.id)) send(other.ws, { type: 'directory', ...directoryFor(other) });
     }
     send(p.ws, { type: 'server:joined', id: s.id, name: s.name, already });
+  },
+
+  // Passe de visita: um link que abre a porta sem conta até a hora escolhida. Só admin cria e cancela.
+  'pass:create'(p, msg) {
+    const s = servers.get(String(msg.serverId ?? ''));
+    const ms = Number(msg.until) - Date.now();
+    if (!s || !canSee(p, s.id)) return;
+    if (!p.admin) return send(p.ws, { type: 'notice', text: 'Só um admin cria passes de visita.' });
+    if (!(ms >= 60_000) || ms > PASS_MAX_MS) return send(p.ws, { type: 'notice', text: 'O passe pode valer de 1 minuto a 7 dias.' });
+    s.passes = livePasses(s);
+    if (s.passes.length >= PASSES_MAX) return send(p.ws, { type: 'notice', text: `Já são ${PASSES_MAX} passes valendo. Cancele um antes.` });
+    const pass = { code: newInvite(), exp: Date.now() + ms, by: p.name, guests: 0 };
+    s.passes.push(pass);
+    saveServers();
+    refreshDirectories();
+    send(p.ws, { type: 'pass:created', serverId: s.id, code: pass.code });
+    log('INFO', who(p), `criou um passe de visita para "${s.name}"`);
+  },
+
+  // Cancelar o passe fecha o link; quem já entrou por ele continua até a hora marcada.
+  'pass:cancel'(p, msg) {
+    const s = servers.get(String(msg.serverId ?? ''));
+    if (!s || !canSee(p, s.id) || !p.admin) return;
+    s.passes = livePasses(s).filter((x) => x.code !== msg.code);
+    saveServers();
+    refreshDirectories();
   },
 
   // Expulsar (ou banir) alguém do servidor: a pessoa sai dele na hora. Expulsa, pode voltar pelo convite; banida, não.
@@ -1561,6 +1775,7 @@ const handlers = {
   'dm:open'(p, msg) {
     const me = users.get(p.userId);
     const other = users.get(String(msg.userId ?? ''));
+    if (me?.guest || other?.guest) return send(p.ws, { type: 'notice', text: 'Conversa privada é só entre quem tem conta.' });
     if (!canDm(me, other)) return send(p.ws, { type: 'notice', text: 'Só dá para conversar no privado com quem está num servidor com você.' });
     const pair = [me.id, other.id].sort();
     let c = [...channels.values()].find((x) => x.kind === 'dm' && x.members[0] === pair[0] && x.members[1] === pair[1]);
@@ -1775,6 +1990,32 @@ app.get('/convite/:code', (req, res) => {
   res.redirect(302, `/#convite=${encodeURIComponent(cleanInvite(req.params.code))}`);
 });
 
+// O passe de visita: mostra para onde é antes de a pessoa escolher o nome.
+app.get('/api/visit/:code', (req, res) => {
+  const found = passByCode(req.params.code);
+  if (!found) return res.status(404).json({ errorCode: 'not_found', errorDescription: 'Esse passe de visita já venceu ou foi cancelado. Peça outro para quem te chamou.' });
+  res.json({ name: found.server.name, exp: found.pass.exp, by: found.pass.by });
+});
+
+app.get('/visita/:code', (req, res) => {
+  res.redirect(302, `/#visita=${encodeURIComponent(String(req.params.code).slice(0, 32))}`);
+});
+
+// A capa do vídeo passa por aqui para o app poder ler as cores dela (o YouTube não deixa outro site
+// ler a imagem): é com elas que a TV ilumina a sala. Só para quem está logado, e só capas do YouTube.
+app.get('/api/thumb/:id', async (req, res) => {
+  if (!userFrom(req)) return res.status(401).end();
+  if (!/^[\w-]{11}$/.test(req.params.id)) return res.status(400).end();
+  try {
+    const r = await fetch(`https://i.ytimg.com/vi/${req.params.id}/mqdefault.jpg`, { signal: AbortSignal.timeout(6000) });
+    const body = r.ok && /^image\/jpeg/.test(r.headers.get('content-type') || '') ? Buffer.from(await r.arrayBuffer()) : null;
+    if (!body || body.length > 200_000) return res.status(404).end();
+    res.set({ 'Content-Type': 'image/jpeg', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=86400' }).send(body);
+  } catch {
+    res.status(502).end();
+  }
+});
+
 // ---------- entrar, criar conta e painel de admin ----------
 
 const fail = (res, status, errorCode, errorDescription) => res.status(status).json({ errorCode, errorDescription });
@@ -1799,7 +2040,10 @@ authRoutes.post('/register', async (req, res) => {
   const passHash = await hashPassword(password);
   // Ainda não é conta: só vira quando o link do e-mail for aberto. Cadastrar de novo com o mesmo
   // e-mail substitui o pendente (e o link antigo para de valer).
-  const invite = serverByInvite(cleanInvite(req.body?.invite))?.invite || null;
+  // Quem está de visita e resolveu criar a conta continua no servidor que está visitando.
+  const visitor = userFrom(req);
+  const visiting = visitor?.guest ? [...servers.values()].find((s) => s.members.includes(visitor.id)) : null;
+  const invite = serverByInvite(cleanInvite(req.body?.invite))?.invite || visiting?.invite || null;
   const signup = { email, name, passHash, createdAt: Date.now(), invite };
   signups.set(email, signup);
   if (!(await sendConfirm(req, signup))) return fail(res, 503, 'mail', 'Não deu para mandar o e-mail de confirmação agora. Tente de novo daqui a pouco.');
@@ -1850,6 +2094,33 @@ authRoutes.post('/login', async (req, res) => {
     return fail(res, 401, 'login', 'E-mail ou senha incorretos.');
   }
   startLogin(req, res, user);
+  res.json(publicUser(user));
+});
+
+// Entra com um passe de visita: só um nome, sem e-mail nem senha.
+authRoutes.post('/visit', (req, res) => {
+  if (blocked(req)) return fail(res, 429, 'too_many', TOO_MANY);
+  const found = passByCode(req.body?.code);
+  if (!found) {
+    failed(req);
+    return fail(res, 404, 'pass', 'Esse passe de visita já venceu ou foi cancelado. Peça outro para quem te chamou.');
+  }
+  const name = cleanName(req.body?.name);
+  if (!name) return fail(res, 400, 'name', 'Escolha um nome ou apelido.');
+  const { server: s, pass } = found;
+  if (pass.guests >= PASS_GUESTS_MAX) return fail(res, 409, 'full', `Esse passe já foi usado por ${PASS_GUESTS_MAX} pessoas. Peça outro para quem te chamou.`);
+  // Um nome igual ao de alguém da casa confundiria todo mundo.
+  const taken = s.members.some((id) => users.get(id)?.name.toLowerCase() === name.toLowerCase()) || [...users.values()].some((u) => isHost(u) && u.name.toLowerCase() === name.toLowerCase());
+  if (taken) return fail(res, 409, 'name', 'Já tem alguém com esse nome aqui. Escolha outro.');
+  const user = { id: newId(), email: '', name, passHash: null, createdAt: Date.now(), verified: true, guest: true, guestUntil: pass.exp };
+  users.set(user.id, user);
+  pass.guests++;
+  s.members.push(user.id);
+  saveUsers();
+  saveServers();
+  startLogin(req, res, user);
+  refreshDirectories();
+  log('INFO', null, `${name} entrou em "${s.name}" com um passe de visita`);
   res.json(publicUser(user));
 });
 
@@ -2014,6 +2285,7 @@ adminRoutes.put('/users/:id/admin', (req, res) => {
   const user = users.get(req.params.id);
   if (!user) return fail(res, 404, 'not_found', 'Essa conta não existe mais.');
   if (isHost(user)) return fail(res, 400, 'admin', 'O host é sempre admin.');
+  if (user.guest) return fail(res, 400, 'guest', 'Quem está de visita não vira admin. A pessoa precisa criar a conta.');
   user.admin = !!req.body?.admin;
   saveUsers();
   for (const p of participants.values()) {
@@ -2289,6 +2561,9 @@ soundRoutes.post('/', requireParticipant, express.raw({ type: () => true, limit:
   if (sounds.size >= SOUNDS_MAX) {
     return res.status(507).json({ errorCode: 'sounds_full', errorDescription: `A mesa já tem ${SOUNDS_MAX} sons. Peça para um admin tirar algum.` });
   }
+  if (users.get(p.userId)?.guest) {
+    return res.status(403).json({ errorCode: 'guest', errorDescription: 'Quem está de visita toca os sons, mas não adiciona. Crie sua conta para isso.' });
+  }
   const s = { id: newId(9), name, emoji, type, duration, ownerId: p.id, ownerName: p.name, createdAt: Date.now() };
   await writeFile(path.join(SOUNDS_DIR, s.id), req.body);
   sounds.set(s.id, s);
@@ -2448,10 +2723,12 @@ await loadUsers();
 await loadServers();
 await loadChannels();
 sweepDms();
+sweepGuests();
 
 setInterval(saveUsage, 30_000);
 setInterval(sweepSignups, 10 * 60_000);
 setInterval(sweepDms, 60 * 60_000);
+setInterval(sweepGuests, 20_000);
 setTimeout(() => {
   for (const c of channels.values()) if (c.kind === 'voice' && !emptyTimers.has(c.id)) wipeRoom(c.id);
 }, BOOT_WIPE_MS);
@@ -2473,6 +2750,7 @@ setInterval(() => {
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
     await saveUsage();
+    flushRewrites();
     await diskQueue;
     process.exit(0);
   });

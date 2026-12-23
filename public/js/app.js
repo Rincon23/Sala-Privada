@@ -1,8 +1,14 @@
+import { Ambiente } from './ambiente.js';
+import { azulejo } from './azulejo.js';
+import { CLIMAS, climaDaHora, pintarCasa } from './climas.js';
 import { makeDraggable } from './drag.js';
 import { explain } from './explain.js';
+import { Fachada } from './fachada.js';
 import { icon } from './icons.js';
 import { MusicPlayer, playlistVideos } from './music.js';
+import { avisoDoNavegador, navegador } from './navegador.js';
 import { RtcApi, SfuConnection } from './rtc.js';
+import { EMOTES, Sala } from './sala.js';
 import { compactWav } from './wav.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -46,6 +52,10 @@ const settings = {
   quality: store.get('quality', '1080p30'),
   // Live de alguém da sala abre sozinha (dá para desligar em Configurações para gastar menos dados).
   autoWatch: store.get('autoWatch', true),
+  clima: store.get('clima', 'auto'), // as cores para mim; numa sala de voz vale o clima que escolheram lá
+  distancia: store.get('distancia', false), // na sala, quem está longe chega mais baixo
+  ambiente: store.get('ambiente', false),
+  ambienteVol: store.get('ambienteVol', 45),
 };
 
 const state = {
@@ -74,6 +84,8 @@ const state = {
   tileOrder: null, // a ordem que a pessoa arrastou no palco (null = a de sempre: telas e depois quem chegou antes)
   dm: false, // vendo as conversas privadas (em vez de um servidor)
   videoOnStage: false, // o vídeo do YouTube virou um quadro do palco
+  cena: store.get('cena', 'sala'), // como ver a sala de voz: 'sala' (3D) ou 'palco' (quadros)
+  videoNoPainel: false, // na sala, o vídeo passa na TV; aqui a pessoa pediu para ver no painel
   dmView: null, // a conversa privada aberta
   tab: 'people',
   unread: 0,
@@ -100,6 +112,9 @@ let receiver = null;
 let music = null;
 let joinInfo = null;
 let reconnectDelay = 1000;
+let reconnectTimer = null;
+let heardAt = 0; // última mensagem do servidor
+let askedAt = 0; // ping que ainda não teve resposta
 let screenCount = 0;
 let presenceTimer = null;
 let audioCtx = null;
@@ -111,6 +126,14 @@ let usagePc = null;
 let textChat = null;
 let voiceChat = null;
 let authReady = Promise.resolve();
+let sala = null;
+let fachada = null;
+let entrouPeloFormulario = false;
+const ambiente = new Ambiente(() => {
+  unlockAudio();
+  return audioCtx;
+});
+ambiente.volume = settings.ambienteVol / 100;
 
 const serverNow = () => Date.now() + state.clockOffset;
 const randomId = () => Math.random().toString(36).slice(2, 10);
@@ -119,6 +142,8 @@ const randomId = () => Math.random().toString(36).slice(2, 10);
 
 async function init() {
   for (const el of $$('[data-icon]')) el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon));
+  pintarCasa(climaMeu());
+  fachada = new Fachada($('#fachada'));
   setupInstall();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
@@ -135,7 +160,12 @@ async function init() {
     state.config = { realtimeReady: false, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] };
   }
   $('#join-warning').hidden = state.config.realtimeReady;
+  // Sem WebRTC ou sem acesso ao microfone (navegador de dentro de outro app, página sem https): só chat e vídeos.
+  if (!navegador.chamadas) state.config.realtimeReady = false;
+  warmUpCalls();
   setAuthMode(store.get('email', '') ? 'login' : 'register');
+  // Quem já está logado só passa pela fachada; o formulário espera a resposta para não piscar.
+  setTimeout(() => $('#join').classList.remove('esperando'), 2500);
   refreshPresence();
   presenceTimer = setInterval(refreshPresence, 10000);
   // Link de convite (#convite=CODIGO): guarda o código para entrar no servidor depois do login.
@@ -149,11 +179,25 @@ async function init() {
   const link = /^#(confirmar|senha)=([\w-]+)$/.exec(location.hash);
   if (link) {
     history.replaceState(null, '', location.pathname + location.search);
+    $('#join').classList.remove('esperando');
     return openEmailLink(link[1], link[2]);
   }
+  const visit = /^#visita=([\w-]+)$/.exec(location.hash);
+  if (visit) visitCode = visit[1];
+  $('.join-head').after(...[browserNotice()].filter(Boolean));
+  const signup = location.hash === '#conta';
+  if (visit || signup) history.replaceState(null, '', location.pathname + location.search);
   // Já entrou neste aparelho antes: vai direto para a sala.
   state.account = await fetch('/api/auth/me').then((r) => r.json()).catch(() => null);
-  if (state.account) return enterWithAccount();
+  if (state.account && !(signup && state.account.guest)) return enterWithAccount();
+  $('#join').classList.remove('esperando');
+  if (signup && state.account) {
+    setAuthMode('register');
+    $('#join-name').value = state.account.name;
+    $('#join-sub').textContent = 'Falta só um e-mail e uma senha. Você continua no mesmo servidor.';
+    return $('#join-email').focus();
+  }
+  if (visit) return openVisit(visit[1]);
   (store.get('email', '') ? $('#join-pass') : $('#join-name')).focus();
 }
 
@@ -165,10 +209,12 @@ const AUTH_MODES = {
   forgot: { title: 'Esqueci minha senha', sub: 'Mandamos um link para você escolher uma senha nova.', button: 'Mandar o link', busy: 'Mandando…', ask: 'Lembrou?', to: 'login', link: 'Voltar para entrar' },
   reset: { title: 'Senha nova', sub: 'Escolha a senha nova da sua conta.', button: 'Salvar e entrar', busy: 'Salvando…', ask: '', to: 'login', link: 'Voltar para entrar' },
   sent: { title: 'Veja seu e-mail', sub: '', button: '', busy: '', ask: '', to: 'login', link: 'Voltar para entrar' },
+  visit: { title: 'Pode entrar', sub: '', button: 'Entrar como visita', busy: 'Abrindo a porta…', ask: 'Já tem conta?', to: 'login', link: 'Entrar com ela' },
 };
 
 let authMode = 'login';
 let resetToken = null; // do link de "Esqueci minha senha"
+let visitCode = null; // do link do passe de visita
 let pendingEmail = null; // cadastro esperando a confirmação, para "Mandar o e-mail de novo"
 
 function setAuthMode(mode, sentText) {
@@ -177,14 +223,14 @@ function setAuthMode(mode, sentText) {
   $('#join-title').textContent = m.title;
   $('#join-sub').textContent = m.sub;
   $('#join-sub').hidden = !m.sub;
-  $('#field-name').hidden = mode !== 'register';
+  $('#field-name').hidden = mode !== 'register' && mode !== 'visit';
   $('#field-email').hidden = !['login', 'register', 'forgot'].includes(mode);
   $('#field-pass').hidden = !['login', 'register', 'reset'].includes(mode);
   $('#forgot-link').hidden = mode !== 'login';
-  $('#join-prefs').hidden = mode !== 'login' && mode !== 'register';
+  $('#join-prefs').hidden = !['login', 'register', 'visit'].includes(mode);
   $('#join-sent').hidden = mode !== 'sent';
   $('#join-btn').hidden = mode === 'sent';
-  $('#join-name').required = mode === 'register';
+  $('#join-name').required = !$('#field-name').hidden;
   $('#join-email').required = !$('#field-email').hidden;
   $('#join-pass').required = !$('#field-pass').hidden;
   $('#join-pass-label').textContent = mode === 'reset' ? 'Senha nova' : 'Senha';
@@ -197,6 +243,66 @@ function setAuthMode(mode, sentText) {
   $('#switch-btn').dataset.mode = m.to;
   showJoinError('');
   setJoinBusy(false);
+  lightMyWindow();
+}
+
+// A janela de quem está entrando acende conforme o formulário fica pronto.
+function lightMyWindow() {
+  const fields = ['#join-name', '#join-email', '#join-pass'].map((s) => $(s)).filter((el) => el.required);
+  const done = fields.filter((el) => el.value.trim() && el.checkValidity()).length;
+  const typing = fields.some((el) => el.value.trim());
+  fachada?.minha(fields.length ? Math.max(done / fields.length, typing ? 0.25 : 0) : 0);
+}
+
+// A primeira conexão de chamada liga o WebRTC inteiro do navegador e chega a travar a página por mais de 1 s.
+// Feita aqui, com a página parada, ela não pesa no clique de entrar na sala de voz.
+function warmUpCalls() {
+  if (!state.config.realtimeReady) return;
+  const warm = () => new RTCPeerConnection().close();
+  if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 1500 });
+  else setTimeout(warm, 600);
+}
+
+// Aviso de navegador que não é o recomendado, com o link certo para abrir no Chrome ou no Brave.
+function browserNotice() {
+  return avisoDoNavegador({
+    store,
+    copiar: (link) => copyLink(link, 'Link da sala'),
+    link: () => {
+      const invite = store.get('invite', null);
+      if (!state.inRoom && visitCode) return passLink(visitCode);
+      return invite && !state.inRoom ? `${location.origin}/convite/${invite}` : `${location.origin}/`;
+    },
+  });
+}
+
+// Passe de visita: só um nome e a porta abre.
+async function openVisit(code) {
+  setJoinBusy(true);
+  try {
+    const res = await fetch(`/api/visit/${encodeURIComponent(code)}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.errorDescription);
+    setAuthMode('visit');
+    $('#join-sub').textContent = `${data.by} te chamou para ${data.name}. Diga seu nome e entre, sem criar conta. O passe vale ${untilText(data.exp)}.`;
+    $('#join-sub').hidden = false;
+    $('#join-invite').hidden = true;
+  } catch (err) {
+    visitCode = null;
+    setAuthMode('login');
+    showJoinError(err.message || 'Não deu para abrir o passe agora.');
+  }
+  $('#join-name').focus();
+}
+
+// "até 23:40", "até amanhã às 06:00", "até 24/12 às 18:00".
+function untilText(ts) {
+  const d = new Date(ts);
+  const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const days = Math.round((new Date(ts).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days <= 0) return `até ${time}`;
+  if (days === 1) return `até amanhã às ${time}`;
+  return `até ${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} às ${time}`;
 }
 
 async function authApi(action, body) {
@@ -214,6 +320,7 @@ async function authApi(action, body) {
 function bindAuthUi() {
   $('#switch-btn').addEventListener('click', (e) => setAuthMode(e.currentTarget.dataset.mode));
   $('#forgot-link').addEventListener('click', () => setAuthMode('forgot'));
+  $('#join-form').addEventListener('input', lightMyWindow);
   $('#pass-toggle').addEventListener('click', () => {
     const show = $('#join-pass').type === 'password';
     $('#join-pass').type = show ? 'text' : 'password';
@@ -242,6 +349,7 @@ async function onJoinSubmit(event) {
     register: { email, password, name: $('#join-name').value.trim(), invite: store.get('invite', null) },
     forgot: { email },
     reset: { token: resetToken, password },
+    visit: { code: visitCode, name: $('#join-name').value.trim() },
   }[authMode];
   setJoinBusy(true);
   showJoinError('');
@@ -252,7 +360,7 @@ async function onJoinSubmit(event) {
     setJoinBusy(false);
     return showJoinError(err.message);
   }
-  if (email) store.set('email', email);
+  if (email && authMode !== 'visit') store.set('email', email);
   if (authMode === 'register') {
     pendingEmail = email;
     return setAuthMode('sent', `Falta um passo: abra o link que mandamos para ${email} para criar a conta (veja também o spam; ele vale por 24 horas). Digitou o e-mail errado? É só se cadastrar de novo com o certo.`);
@@ -265,6 +373,7 @@ async function onJoinSubmit(event) {
   state.account = data;
   resetToken = null;
   $('#join-pass').value = '';
+  entrouPeloFormulario = true;
   unlockAudio();
   enterWithAccount();
 }
@@ -319,9 +428,10 @@ async function refreshPresence() {
   if (state.inRoom) return;
   try {
     const p = await fetch('/api/presence').then((r) => r.json());
-    let text = 'Ninguém na sala agora';
+    let text = 'Ninguém em casa agora. Seja a primeira luz.';
     if (p.count) text = `${p.count} ${p.count === 1 ? 'pessoa' : 'pessoas'} online agora`;
     $('#presence').textContent = text;
+    fachada?.acender(p.count);
     $('.presence').classList.toggle('empty', !p.count);
   } catch {
     $('#presence').textContent = 'Servidor fora do ar';
@@ -342,6 +452,7 @@ function showJoinError(text) {
 // ---------- WebSocket ----------
 
 function connect() {
+  clearTimeout(reconnectTimer);
   if (ws) {
     const old = ws;
     ws = null;
@@ -349,6 +460,7 @@ function connect() {
   }
   const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws = socket;
+  askedAt = 0;
   socket.addEventListener('open', () => {
     reconnectDelay = 1000;
     send({
@@ -357,10 +469,14 @@ function connect() {
       deafened: state.deafened,
       resume: state.me,
       version: state.config?.version,
+      browser: navegador.nome, // o endereço do navegador é igual no Chrome e no Brave
     });
     for (let i = 0; i < 3; i++) setTimeout(ping, i * 400);
   });
   socket.addEventListener('message', (event) => {
+    if (ws !== socket) return;
+    heardAt = Date.now();
+    askedAt = 0;
     let msg;
     try {
       msg = JSON.parse(event.data);
@@ -377,7 +493,7 @@ function connect() {
       return;
     }
     $('#banner').hidden = false;
-    setTimeout(connect, reconnectDelay);
+    reconnectTimer = setTimeout(connect, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 2, 10000);
   });
 }
@@ -398,6 +514,7 @@ function onMessage(msg) {
       }
       if (msg.code === 'auth') {
         state.account = null;
+        $('#join').classList.remove('esperando');
         setAuthMode('login');
       }
       if (!state.inRoom) {
@@ -433,7 +550,7 @@ function onMessage(msg) {
       const p = msg.participant;
       const prev = state.participants.get(p.id);
       // A minha sala de voz quem decide é este app (o aviso do servidor pode chegar atrasado).
-      if (p.id === state.me?.id) Object.assign(p, { voice: state.voice, connecting: voiceConn.sent });
+      if (p.id === state.me?.id) Object.assign(p, { voice: state.voice, connecting: voiceConn.sent, pos: (prev?.voice === p.voice && prev?.pos) || p.pos });
       else if (state.voice && prev?.voice !== p.voice) {
         if (p.voice === state.voice) sound('join');
         else if (prev?.voice === state.voice) sound('leave');
@@ -443,6 +560,27 @@ function onMessage(msg) {
       reconcile();
       return renderAll();
     }
+    case 'space:pos': {
+      const p = state.participants.get(msg.id);
+      if (!p) return;
+      p.pos = msg.pos;
+      return sala?.sincronizar();
+    }
+    case 'emote':
+      return sala?.emote(msg.id, msg.e);
+    case 'speaking': {
+      const p = state.participants.get(msg.id);
+      if (p) p.speaking = msg.on;
+      return;
+    }
+    case 'typing':
+      return onTyping(msg);
+    case 'room:clima':
+      return toast(msg.clima ? `${msg.by} mudou o clima para ${CLIMAS[msg.clima]?.nome}.` : `${msg.by} deixou o clima seguir o relógio.`, { timeout: 3500 });
+    case 'chat:reactions':
+      return onChatReactions(msg);
+    case 'pass:created':
+      return copyPass(msg.code);
     case 'participant:left': {
       const gone = state.participants.get(msg.id);
       if (state.voice && gone?.voice === state.voice) sound('leave');
@@ -541,14 +679,19 @@ function onWelcome(msg) {
 
   if (!state.inRoom) enterRoom();
   else if (state.voice && !state.channels.has(state.voice)) leaveVoice({ notify: false });
-  else if (!msg.resumed) {
-    // O servidor esqueceu a gente (reiniciou ou demoramos demais): volta para a sala de voz e anuncia de novo o que está no ar.
-    if (state.voice) send({ type: 'voice:join', channelId: state.voice });
-    if (previousId && local.mic) {
+  else {
+    // Voltou depois de uma queda (ou o servidor reiniciou e esqueceu a gente). O que foi feito enquanto o
+    // socket estava fora não chegou lá: acerta a sala de voz e o que está no ar com o que vale aqui.
+    const there = state.participants.get(state.me.id)?.voice || null;
+    if (there !== (state.voice || null)) send({ type: 'voice:join', channelId: state.voice || null, again: true });
+    if (previousId !== state.me.id && local.mic) {
       detachMeter(previousId);
       attachMeter(state.me.id, local.mic.stream);
     }
-    for (const entry of localEntries()) if (entry.mids.length && !entry.parked) announce(entry);
+    for (const s of state.streams.values()) {
+      if (s.ownerId === state.me.id && !localEntries().some((e) => e.id === s.id && !e.parked)) send({ type: 'stream:unpublish', id: s.id });
+    }
+    for (const entry of localEntries()) if (entry.live && !entry.parked && !isAnnounced(entry)) announce(entry);
   }
   const me = state.participants.get(state.me.id);
   if (me) me.voice = state.voice;
@@ -576,7 +719,14 @@ function onStreamAdded(stream) {
 }
 
 function ping() {
-  send({ type: 'ping', t0: Date.now() });
+  const now = Date.now();
+  // Trocou de rede ou o computador dormiu: o socket parece aberto, mas ninguém responde. Abre outro.
+  if (askedAt && now - askedAt > 25_000 && heardAt < askedAt) {
+    if (state.inRoom) $('#banner').hidden = false;
+    return connect();
+  }
+  if (!askedAt) askedAt = now;
+  send({ type: 'ping', t0: now });
 }
 
 function onPong({ t0, ts }) {
@@ -588,11 +738,24 @@ function onPong({ t0, ts }) {
 
 // ---------- sala ----------
 
+// Entrar é passar pela sua janela da fachada: a sala já está pronta atrás dela.
+async function goInside() {
+  const join = $('#join');
+  join.classList.add('saindo');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  if (entrouPeloFormulario) await Promise.race([fachada.entrar(), wait(1300)]);
+  join.classList.add('sumindo');
+  await wait(380);
+  join.hidden = true;
+  $('#fachada').replaceChildren(); // a cidade lá fora não precisa continuar animando
+}
+
 function enterRoom() {
   state.inRoom = true;
   clearInterval(presenceTimer);
-  $('#join').hidden = true;
+  goInside();
   $('#room').hidden = false;
+  criarSala();
   textChat = makeChatView($('#text-chat'));
   voiceChat = makeChatView($('#voice-chat'));
   setTab(state.tab);
@@ -611,6 +774,7 @@ function enterRoom() {
   setInterval(checkHealth, 3000);
   setInterval(updateSpeaking, 100);
   setInterval(tickConnect, 250);
+  setInterval(renderClima, 60_000); // o clima automático muda com a hora
   requestAnimationFrame(syncVideoBox);
   const stageObserver = new ResizeObserver(layoutGrid);
   stageObserver.observe($('#grid'));
@@ -621,9 +785,11 @@ function enterRoom() {
   if (!state.config.realtimeReady) {
     state.micOn = false;
     sendState();
-    toast('Voz e vídeo ainda não foram configurados no servidor.', { timeout: 8000 });
+    if (navegador.chamadas) toast(NO_CALLS, { timeout: 8000 });
   }
 }
+
+const NO_CALLS = navegador.chamadas ? 'Voz e vídeo ainda não foram configurados no servidor.' : 'Este navegador não faz chamadas. Abra a sala no Chrome ou no Brave.';
 
 // ---------- salas de voz ----------
 
@@ -662,7 +828,7 @@ function voiceSteps() {
   else if (voiceConn.micError) [talk, talkNote] = ['error', voiceConn.micError];
   else if (!state.micOn) [talk, talkNote] = ['off', 'microfone desligado'];
   else if (local.mic?.live) talk = 'ok';
-  const sending = local.mic || local.camera || local.screens.size || micStarting || camStarting;
+  const sending = localEntries().length || micStarting || camStarting;
   const cam = sender?.ready ? 'ok' : sending ? 'wait' : 'off';
   return [
     { id: 'listen', label: 'Ouvir', state: arrived(hearing), note: retrying(hearing) },
@@ -770,6 +936,9 @@ function joinVoice(id, { show = true } = {}) {
     stopLocalMedia({ keepMic: true });
     stopSounds();
   }
+  state.videoNoPainel = false;
+  const me = state.participants.get(state.me.id);
+  if (me) me.pos = null; // o lugar de entrada quem escolhe é o servidor
   state.voice = id;
   setMyVoice(id);
   // Saiu (ou trocou de sala) há menos de VOICE_HOLD_MS: o mesmo microfone volta ao ar na hora.
@@ -779,6 +948,13 @@ function joinVoice(id, { show = true } = {}) {
   voiceConn.sent = connecting;
   unlockAudio();
   sound('join');
+  if (!$('.stage-aviso')) {
+    const notice = browserNotice();
+    if (notice) {
+      notice.classList.add('stage-aviso');
+      $('#stage').prepend(notice);
+    }
+  }
   if (state.config.realtimeReady) {
     startConnect('Conectando a voz…');
     if (reuse) unparkMic();
@@ -875,8 +1051,11 @@ function unparkMic() {
   micHoldTimer = null;
   mic.parked = false;
   mic.items[0].track.enabled = state.micOn;
-  announce(mic);
-  voiceLog('o microfone voltou ao ar sem reconectar');
+  // Se a conexão caiu enquanto ele estava estacionado, quem está refazendo anuncia quando ficar pronto.
+  if (mic.live) {
+    announce(mic);
+    voiceLog('o microfone voltou ao ar sem reconectar');
+  }
   return true;
 }
 
@@ -900,24 +1079,33 @@ function makeConnection(role) {
     // Sessão morta no Cloudflare (ex.: 410): não adianta insistir nela, cria outra.
     const attempt = ++rebuildAttempts[role];
     const delay = REBUILD_DELAYS[Math.min(attempt - 1, REBUILD_DELAYS.length - 1)];
-    reportError(event.detail, 'connect', role === 'sender' ? 'o que você transmite' : 'o que você recebe', { quiet: attempt < 2 });
-    setTimeout(() => (role === 'sender' ? rebuildSender() : rebuildReceiver()), delay);
+    if (role === 'sender') for (const entry of localEntries()) entry.live = false;
+    // Avisa na segunda queda seguida e depois só de vez em quando: ele continua tentando sozinho.
+    reportError(event.detail, 'connect', role === 'sender' ? 'o que você transmite' : 'o que você recebe', { quiet: attempt < 2 || attempt % 5 === 3 });
+    setTimeout(async () => {
+      await untilOnline();
+      if (role === 'sender') rebuildSender();
+      else rebuildReceiver();
+    }, delay);
   });
   return conn;
 }
 
-async function rebuildSender() {
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Sem internet não adianta abrir conexão nova: espera ela voltar (e confere de tempos em tempos).
+async function untilOnline() {
+  while (navigator.onLine === false && !state.leaving) {
+    await Promise.race([sleep(5000), new Promise((resolve) => window.addEventListener('online', resolve, { once: true }))]);
+  }
+}
+
+function rebuildSender() {
   if (state.leaving) return;
   sender = makeConnection('sender');
   if (state.voice && !voiceConn.since) startConnect('Reconectando…');
-  for (const entry of localEntries()) {
-    try {
-      await pushEntry(entry);
-      if (!entry.parked) announce(entry);
-    } catch (err) {
-      if (!sender.closed) reportError(err, 'send', entry.label.toLowerCase());
-    }
-  }
+  // Quem já estava tentando ir ao ar percebe a conexão nova e segue nela.
+  for (const entry of localEntries()) if (!entry.publishing) goLive(entry);
 }
 
 function rebuildReceiver() {
@@ -935,50 +1123,117 @@ function localEntries() {
 }
 
 async function pushEntry(entry) {
-  const res = await sender.push(entry.items.map(({ track, trackName, encodings }) => ({ track, trackName, encodings })));
+  const conn = sender;
+  const sent = entry.items.map((item) => item.track);
+  const res = await conn.push(entry.items.map(({ track, trackName, encodings }) => ({ track, trackName, encodings })));
+  entry.conn = conn;
+  entry.sessionId = conn.sessionId;
   entry.mids = res.map((r) => r.mid);
   entry.senders = res.map((r) => r.sender);
   rebuildAttempts.sender = 0;
+  // Trocou de microfone (ou de câmera) enquanto conectava: a que foi é a antiga.
+  entry.items.forEach((item, i) => {
+    if (item.track !== sent[i]) entry.senders[i].replaceTrack(item.track).catch(() => {});
+  });
+}
+
+// O servidor já sabe desta transmissão, com a sessão certa?
+function isAnnounced(entry) {
+  const s = state.streams.get(entry.id);
+  return !!s && s.ownerId === state.me.id && s.sessionId === entry.sessionId;
 }
 
 function announce(entry) {
   entry.live = true;
+  entry.announcedAt = Date.now();
   send({
     type: 'stream:publish',
     stream: {
       id: entry.id,
       kind: entry.kind,
       label: entry.label,
-      sessionId: sender.sessionId,
+      sessionId: entry.sessionId,
       tracks: entry.items.map((item) => ({ trackName: item.trackName, kind: item.track.kind })),
     },
   });
 }
 
-// stillWanted evita anunciar algo que a pessoa desligou enquanto ainda conectava.
-async function publishLocal(entry, stillWanted) {
-  await pushEntry(entry);
-  if (!stillWanted()) {
-    sender.closeTracks(entry.mids).catch(() => {});
-    return;
+// Erros em que insistir não adianta: quem resolve é a pessoa ou quem cuida do servidor.
+const PUBLISH_FATAL = new Set(['quota', 'not_configured', 'unauthorized', 'http_401', 'bad_request']);
+const PUBLISH_DELAYS = [400, 1200, 3000, 6000, 12_000];
+
+// Põe a transmissão no ar e não desiste enquanto a pessoa quiser ela ligada. Antes, uma falha passageira
+// ao conectar desligava o microfone (ou deixava ele "ligado" sem ninguém ouvir).
+async function publishLocal(entry) {
+  if (entry.publishing) return;
+  Object.assign(entry, { publishing: true, live: false, mids: [], senders: [] });
+  const wanted = () => !state.leaving && localEntries().includes(entry);
+  try {
+    for (let attempt = 1; ; attempt++) {
+      const conn = sender;
+      try {
+        await pushEntry(entry);
+        if (!wanted()) return void conn.closeTracks(entry.mids).catch(() => {});
+        if (!conn.closed) break;
+      } catch (err) {
+        if (!wanted()) return;
+        if (PUBLISH_FATAL.has(err.code)) throw err;
+        if (!conn.closed) {
+          reportError(err, 'send', entry.label.toLowerCase(), { quiet: attempt < 3 });
+          await sleep(PUBLISH_DELAYS[Math.min(attempt - 1, PUBLISH_DELAYS.length - 1)]);
+        }
+      }
+      // A conexão caiu: a próxima já está sendo aberta (com a espera entre tentativas por conta dela).
+      while (sender.closed && wanted()) await sleep(100);
+      if (!wanted()) return;
+    }
+  } finally {
+    entry.publishing = false;
   }
-  announce(entry);
+  entry.live = true;
+  if (!entry.parked) announce(entry);
+}
+
+// O mesmo, para quem não espera o resultado: se não tiver jeito, tira do ar e explica.
+function goLive(entry) {
+  return publishLocal(entry).catch((err) => {
+    if (!localEntries().includes(entry)) return;
+    if (local.mic === entry) {
+      dropMic();
+      voiceConn.micError = explain(err, 'send').text;
+    } else if (local.camera === entry) stopCamera();
+    else stopScreen(entry.id);
+    reportError(err, 'send', entry.label.toLowerCase());
+  });
+}
+
+// O microfone não tem como funcionar agora: desliga de verdade, para ninguém achar que está sendo ouvido.
+function dropMic() {
+  const mic = local.mic;
+  local.mic = null;
+  if (mic) unpublishLocal(mic);
+  detachMeter(state.me.id);
+  state.micOn = false;
+  sendState();
+  renderControls();
 }
 
 function unpublishLocal(entry) {
   send({ type: 'stream:unpublish', id: entry.id });
   entry.stream.getTracks().forEach((t) => t.stop());
-  if (entry.mids.length) sender.closeTracks(entry.mids).catch(() => {});
+  if (entry.mids.length) entry.conn.closeTracks(entry.mids).catch(() => {});
 }
 
 async function replaceLocalTrack(entry, track) {
   const item = entry.items[0];
   const old = item.track;
   track.enabled = old.enabled;
-  await entry.senders[0]?.replaceTrack(track);
-  item.track = track;
+  item.track = track; // antes de trocar: se a conexão cair no meio, a próxima já leva a faixa nova
   entry.stream = new MediaStream([track]);
   old.stop();
+  await entry.senders[0]?.replaceTrack(track).catch((err) => {
+    if (err.name !== 'InvalidStateError') throw err; // conexão fechada: está sendo refeita
+  });
 }
 
 // Com echoCancellation: true, o Google Chrome escolhe por experimentos que só ele recebe (o Brave e o Edge
@@ -1010,39 +1265,111 @@ function cameraConstraints() {
   };
 }
 
+// Pega o microfone. Aparelho ocupado por um instante (fone Bluetooth trocando de modo, outro programa
+// soltando ele) ou que sumiu: espera um pouco e tenta o padrão do sistema antes de reclamar.
+async function captureMic() {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: micConstraints() });
+  } catch (err) {
+    if (!['NotReadableError', 'AbortError', 'OverconstrainedError', 'NotFoundError'].includes(err.name)) throw err;
+    await sleep(800);
+    return navigator.mediaDevices.getUserMedia({ audio: { ...micConstraints(), deviceId: undefined } });
+  }
+}
+
 async function startMic() {
   if (local.mic || micStarting || !state.config.realtimeReady || !state.voice || state.account?.muted) return;
   micStarting = true;
-  const voice = state.voice;
   let entry = null;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() });
+    const stream = await captureMic();
     voiceLog('o navegador liberou o microfone');
-    // Saiu da sala de voz enquanto o navegador pedia o microfone.
-    if (state.voice !== voice) return stream.getTracks().forEach((t) => t.stop());
+    // Saiu da sala de voz enquanto o navegador pedia o microfone (se só trocou de sala, ele serve na nova).
+    if (!state.voice || state.account?.muted) return stream.getTracks().forEach((t) => t.stop());
     const track = stream.getAudioTracks()[0];
     track.enabled = state.micOn;
     const id = `mic-${randomId()}`;
     entry = { id, kind: 'mic', label: 'Microfone', stream, items: [{ track, trackName: `${id}:audio` }], mids: [], senders: [] };
     local.mic = entry;
+    watchMicTrack(entry);
     attachMeter(state.me.id, stream);
-    await publishLocal(entry, () => local.mic === entry && state.voice === voice);
-    voiceLog('o microfone está no ar (já dá para falar)');
   } catch (err) {
-    if (entry && local.mic === entry) {
-      entry.stream.getTracks().forEach((t) => t.stop());
-      local.mic = null;
-      detachMeter(state.me.id);
-    }
     state.micOn = false;
     sendState();
     voiceConn.micError = explain(err, 'mic').text;
     reportError(err, 'mic');
+    return;
   } finally {
     micStarting = false;
     renderControls();
     renderPeople();
   }
+  await goLive(entry);
+  if (entry.live) voiceLog('o microfone está no ar (já dá para falar)');
+}
+
+// Tiraram o fone, o Bluetooth caiu: a faixa acaba e a pessoa ficava falando sozinha. Passa para o que sobrou.
+function watchMicTrack(entry) {
+  entry.items[0].track.addEventListener('ended', () => {
+    if (local.mic === entry) recaptureMic('O microfone foi desconectado.');
+  });
+}
+
+let micRecapturing = false;
+
+async function recaptureMic(why) {
+  const entry = local.mic;
+  if (!entry || micRecapturing) return;
+  micRecapturing = true;
+  try {
+    const stream = await captureMic();
+    if (local.mic !== entry) return stream.getTracks().forEach((t) => t.stop());
+    const track = stream.getAudioTracks()[0];
+    await replaceLocalTrack(entry, track);
+    watchMicTrack(entry);
+    attachMeter(state.me.id, entry.stream);
+    toast(`${why} Agora estou usando: ${track.label || 'microfone padrão'}.`, { timeout: 6000 });
+  } catch (err) {
+    if (local.mic === entry) {
+      dropMic();
+      reportError(err, 'mic');
+    }
+  } finally {
+    micRecapturing = false;
+  }
+}
+
+let devicesTimer = null;
+let micGroupTried = '';
+
+// Plugou ou tirou um fone. O navegador não troca sozinho: som e voz ficavam presos no aparelho antigo.
+async function onDevicesChanged() {
+  let list;
+  try {
+    list = await navigator.mediaDevices.enumerateDevices();
+  } catch {
+    return;
+  }
+  applyOutput(list);
+  const track = local.mic?.items[0].track;
+  if (!track || track.readyState === 'ended') return;
+  const inputs = list.filter((d) => d.kind === 'audioinput');
+  const wanted = (settings.micId && inputs.find((d) => d.deviceId === settings.micId)) || inputs.find((d) => d.deviceId === 'default');
+  const now = track.getSettings().groupId;
+  if (!wanted?.groupId || !now || wanted.groupId === now) return void (micGroupTried = '');
+  if (micGroupTried === wanted.groupId) return; // já tentei e o navegador continuou no outro
+  micGroupTried = wanted.groupId;
+  recaptureMic('O microfone do computador mudou.');
+}
+
+// A saída escolhida nas Configurações ou, se ela não está conectada agora, a padrão do sistema.
+let outputId = null;
+
+function applyOutput(devices = null) {
+  const there = !devices || devices.some((d) => d.kind === 'audiooutput' && d.deviceId === settings.outId);
+  outputId = there ? settings.outId || '' : '';
+  for (const el of $$('#audio-sink audio')) el.setSinkId?.(outputId).catch(() => {});
+  audioCtx?.setSinkId?.(outputId).catch(() => {});
 }
 
 function toggleMic() {
@@ -1082,6 +1409,7 @@ function applyMic() {
 function applyDeafen() {
   for (const el of $$('#audio-sink audio')) el.muted = shouldMute(el);
   music?.setSilenced(state.deafened);
+  renderClima(); // o som ambiente cala junto
   renderControls();
 }
 
@@ -1101,7 +1429,7 @@ function toggleCamera() {
 
 async function startCamera() {
   if (local.camera || camStarting || !state.voice) return;
-  if (!state.config.realtimeReady) return toast('Voz e vídeo ainda não foram configurados no servidor.');
+  if (!state.config.realtimeReady) return toast(NO_CALLS);
   if (state.usage?.blocked) return toast(QUOTA_MSG);
   camStarting = true;
   renderControls();
@@ -1111,6 +1439,11 @@ async function startCamera() {
     const stream = await navigator.mediaDevices.getUserMedia({ video: cameraConstraints() });
     if (state.voice !== voice) return stream.getTracks().forEach((t) => t.stop());
     const track = stream.getVideoTracks()[0];
+    track.addEventListener('ended', () => {
+      if (local.camera !== entry || entry.items[0].track !== track) return;
+      stopCamera();
+      toast('A câmera foi desconectada.');
+    });
     const id = `cam-${randomId()}`;
     entry = {
       id,
@@ -1129,18 +1462,14 @@ async function startCamera() {
         renderStage();
       })
       .catch(() => {});
-    renderStage();
-    await publishLocal(entry, () => local.camera === entry && state.voice === voice);
   } catch (err) {
-    if (entry && local.camera === entry) {
-      entry.stream.getTracks().forEach((t) => t.stop());
-      local.camera = null;
-    }
     reportError(err, 'cam');
+    return;
   } finally {
     camStarting = false;
     renderAll();
   }
+  await goLive(entry);
 }
 
 function stopCamera() {
@@ -1168,7 +1497,7 @@ async function flipCamera() {
 async function startScreen() {
   if (!state.voice) return;
   if (!canShareScreen) return toast('Este navegador não deixa compartilhar a tela. Use o app no computador.');
-  if (!state.config.realtimeReady) return toast('Voz e vídeo ainda não foram configurados no servidor.');
+  if (!state.config.realtimeReady) return toast(NO_CALLS);
   if (state.usage?.blocked) return toast(QUOTA_MSG);
   const q = QUALITY[settings.quality] || QUALITY['1080p30'];
   let stream;
@@ -1186,7 +1515,6 @@ async function startScreen() {
     return;
   }
   if (!state.voice) return stream.getTracks().forEach((t) => t.stop());
-  const voice = state.voice;
   const video = stream.getVideoTracks()[0];
   if ('contentHint' in video) video.contentHint = q.hint;
   const audio = stream.getAudioTracks()[0];
@@ -1198,15 +1526,7 @@ async function startScreen() {
   local.screens.set(id, entry);
   video.addEventListener('ended', () => stopScreen(id));
   renderAll();
-  try {
-    await publishLocal(entry, () => local.screens.get(id) === entry && state.voice === voice);
-  } catch (err) {
-    if (local.screens.get(id) === entry) {
-      local.screens.delete(id);
-      stream.getTracks().forEach((t) => t.stop());
-    }
-    reportError(err, 'send', `a ${label}`);
-  }
+  await goLive(entry);
   entry.starting = false;
   renderAll();
 }
@@ -1336,9 +1656,10 @@ function attachAudio(sub) {
     el.dataset.kind = sub.stream.kind;
     el.dataset.stream = sub.stream.id;
     el.srcObject = new MediaStream([track]);
-    el.volume = sub.stream.kind === 'mic' ? volumeFor(sub.stream.ownerId) : 1;
+    el.volume = sub.stream.kind === 'mic' ? heardVolume(sub.stream.ownerId) : 1;
     el.muted = shouldMute(el);
-    if (settings.outId && el.setSinkId) el.setSinkId(settings.outId).catch(() => {});
+    if (outputId === null) outputId = settings.outId || '';
+    if (outputId && el.setSinkId) el.setSinkId(outputId).catch(() => {});
     $('#audio-sink').append(el);
     el.play().catch(needAudioUnlock);
     sub.audioEls.push(el);
@@ -1365,8 +1686,13 @@ function volumeFor(pid) {
   return store.get(`vol:${name}`, 100) / 100;
 }
 
+// O volume que escolhi para a pessoa e, com o som por distância ligado, o quanto ela está perto de mim na sala.
+function heardVolume(pid) {
+  return volumeFor(pid) * (settings.distancia && naSala() ? sala.vozDe(pid) : 1);
+}
+
 function applyVolumes() {
-  for (const el of $$('#audio-sink audio[data-kind="mic"]')) el.volume = volumeFor(el.dataset.owner);
+  for (const el of $$('#audio-sink audio[data-kind="mic"]')) el.volume = heardVolume(el.dataset.owner);
 }
 
 function needAudioUnlock() {
@@ -1425,8 +1751,28 @@ function updateSpeaking() {
     const micOn = pid === state.me?.id ? state.micOn : state.participants.get(pid)?.micOn;
     if (micOn && rms > 0.03) meter.until = now + 350;
     if (meter.until > now) speaking.add(pid);
+    meter.level = meter.until > now ? Math.min(1, 0.18 + rms * 5.5) : 0;
+  }
+  // Quem está em outra sala (ou sem áudio aqui) avisa pelo servidor que está falando.
+  for (const p of state.participants.values()) if (p.speaking && p.micOn && p.voice && !meters.has(p.id)) speaking.add(p.id);
+  const mine = speaking.has(state.me?.id);
+  if (mine !== !!state.participants.get(state.me?.id)?.speaking) {
+    const me = state.participants.get(state.me?.id);
+    if (me) me.speaking = mine;
+    send({ type: 'speaking', on: mine });
   }
   for (const el of $$('[data-speaker]')) el.classList.toggle('speaking', speaking.has(el.dataset.speaker));
+}
+
+// De 0 a 1, o quanto a pessoa está falando agora: é o que acende a luz dela na sala.
+function voiceLevel(pid, now) {
+  const meter = meters.get(pid);
+  if (meter) return meter.level || 0;
+  const p = state.participants.get(pid);
+  if (!p?.speaking || !p.micOn) return 0;
+  // Sem o áudio para medir, uma fala de mentira: sílabas e pausas curtas.
+  const t = now / 1000 + p.joinedAt % 97;
+  return Math.max(0.12, 0.5 + 0.3 * Math.sin(t * 13) * Math.sin(t * 5.3) + 0.25 * Math.sin(t * 2.1));
 }
 
 // ---------- monitor: o áudio e o vídeo estão chegando? ----------
@@ -1437,13 +1783,62 @@ const STALL_MS = 7000;
 const received = new Map(); // id da faixa -> { packets, changedAt }
 const stalls = new Map(); // id da transmissão -> { count, at }
 let receivedPc = null;
-let sentAudio = { pc: null, packets: 0, changedAt: 0 };
+let sentAudio = { rtp: null, packets: 0, changedAt: 0 };
 let lastRepublish = 0;
+let healthRunning = false;
 
 async function checkHealth() {
-  if (!state.inRoom || state.leaving) return;
-  await checkReceiving();
-  await checkSending();
+  if (!state.inRoom || state.leaving || healthRunning) return;
+  healthRunning = true;
+  try {
+    // O navegador fechou a conexão por conta própria (isso não gera aviso nenhum).
+    for (const conn of [sender, receiver]) {
+      if (!conn.closed && conn.pc?.connectionState === 'closed') conn.fail(Object.assign(new Error('Conexão fechada'), { code: 'connect_failed' }));
+    }
+    checkLocal();
+    checkSound();
+    await checkReceiving();
+    await checkSending();
+  } finally {
+    healthRunning = false;
+  }
+}
+
+// O que o botão mostra ligado tem que estar mesmo no ar e o servidor tem que saber disso.
+function checkLocal() {
+  if (!state.voice || !state.config.realtimeReady) return;
+  if (state.micOn && !local.mic) startMic();
+  for (const entry of localEntries()) {
+    if (entry.parked || entry.publishing) continue;
+    if (!entry.live) goLive(entry);
+    else if (!isAnnounced(entry) && Date.now() - entry.announcedAt > 5000) announce(entry);
+  }
+}
+
+// Teclas de mídia, outro app ou uma ligação pausam os <audio> da sala, e nada fazia eles voltarem.
+function checkSound() {
+  if (audioCtx && audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
+  if (audioUnlockShown) return;
+  for (const el of $$('#audio-sink audio')) {
+    if (el.paused) el.play().catch((err) => err.name === 'NotAllowedError' && needAudioUnlock());
+  }
+}
+
+// Trocou de rede (Wi-Fi para 4G, cabo que voltou): não espera os prazos do navegador para reconectar.
+let networkTimer = null;
+
+function onNetworkChange() {
+  clearTimeout(networkTimer);
+  networkTimer = setTimeout(() => {
+    if (!state.inRoom || state.leaving || navigator.onLine === false) return;
+    if (ws?.readyState !== WebSocket.OPEN) connect();
+    else ping();
+    for (const conn of [sender, receiver]) {
+      if (conn?.used && !conn.closed && ['disconnected', 'failed'].includes(conn.pc?.connectionState)) {
+        conn.fail(Object.assign(new Error('A rede mudou'), { code: 'connect_failed' }));
+      }
+    }
+  }, 1500);
 }
 
 async function checkReceiving() {
@@ -1466,12 +1861,14 @@ async function checkReceiving() {
   });
   const now = Date.now();
   const stalled = [];
+  let watched = 0;
   for (const sub of subs.values()) {
     if (sub.status !== 'ok' || sub.stream.kind === 'screen' || now - sub.since < STALL_MS) continue;
     if (!state.participants.get(sub.stream.ownerId)?.online) continue;
+    watched++;
     for (const track of sub.mediaStream.getTracks()) {
-      const packets = packetsByTrack.get(track.id);
-      if (packets === undefined) continue;
+      // Sem estatística é porque nunca chegou um pacote: também é "não está chegando".
+      const packets = packetsByTrack.get(track.id) ?? 0;
       const seen = received.get(track.id);
       if (!seen || packets > seen.packets) received.set(track.id, { packets, changedAt: now });
       else if (now - seen.changedAt > STALL_MS) {
@@ -1481,38 +1878,53 @@ async function checkReceiving() {
     }
   }
   if (!stalled.length || conn.closed) return;
-  if (stalled.length >= 2) {
-    // Nada de ninguém chegando: o problema é a minha conexão de recepção.
+  // Nada de ninguém chegando: o problema é a minha conexão de recepção. Microfone e câmera da mesma pessoa
+  // não bastam para concluir isso (pode ser o lado dela), a não ser que refazer só ela não tenha resolvido.
+  const all = stalled.length === watched;
+  const owners = new Set(stalled.map((sub) => sub.stream.ownerId)).size;
+  const recent = (sub) => {
+    const s = stalls.get(sub.stream.id);
+    return s && now - s.at < 120_000 ? s.count : 0;
+  };
+  if (all && (owners > 1 || stalled.every((sub) => recent(sub) === 1))) {
+    for (const sub of stalled) stalls.set(sub.stream.id, { count: recent(sub) + 1, at: now });
     conn.fail(Object.assign(new Error('Nada está chegando'), { code: 'receive_stalled' }));
     return;
   }
-  const [sub] = stalled;
-  const previous = stalls.get(sub.stream.id);
-  const count = previous && now - previous.at < 120000 ? previous.count + 1 : 1;
-  stalls.set(sub.stream.id, { count, at: now });
-  // Repetiu logo depois de refazer: provavelmente é o lado de quem transmite; o servidor avisa a pessoa.
-  send({ type: 'health', streamId: sub.stream.id, repeated: count > 1 });
-  reportError(Object.assign(new Error('Parou de chegar'), { code: 'stream_stalled' }), 'watch', streamLabel(sub.stream), { quiet: count < 2 });
-  resubscribe(sub.stream.id);
+  for (const sub of stalled) {
+    const count = recent(sub) + 1;
+    // Cada vez que não resolve, espera mais antes de insistir (até 1 minuto).
+    if (count > 2 && now - stalls.get(sub.stream.id).at < Math.min(60_000, STALL_MS * 2 ** (count - 1))) continue;
+    stalls.set(sub.stream.id, { count, at: now });
+    // Repetiu logo depois de refazer: provavelmente é o lado de quem transmite; o servidor avisa a pessoa.
+    send({ type: 'health', streamId: sub.stream.id, repeated: count > 1 });
+    reportError(Object.assign(new Error('Parou de chegar'), { code: 'stream_stalled' }), 'watch', streamLabel(sub.stream), { quiet: count !== 2 });
+    resubscribe(sub.stream.id);
+  }
 }
 
 async function checkSending() {
   const conn = sender;
-  const pc = conn?.pc;
-  if (!pc || conn.closed || !local.mic?.mids.length) return;
+  const mic = local.mic;
+  const rtp = mic?.live ? mic.senders[0] : null;
+  if (!rtp || conn.closed || mic.conn !== conn) return;
+  const track = mic.items[0].track;
+  // O aparelho sumiu (o aviso "ended" pode ter se perdido): refazer a conexão com ele mudo não resolve nada.
+  if (track.readyState === 'ended') return void recaptureMic('O microfone parou.');
   let stats;
   try {
-    stats = await pc.getStats();
+    stats = await rtp.getStats(); // só o microfone: a tela compartilhada com som também manda áudio
   } catch {
     return;
   }
   let packets = 0;
   stats.forEach((r) => {
-    if (r.type === 'outbound-rtp' && r.kind === 'audio') packets += r.packetsSent || 0;
+    if (r.type === 'outbound-rtp') packets += r.packetsSent || 0;
   });
   const now = Date.now();
-  if (sentAudio.pc !== pc || packets > sentAudio.packets) {
-    sentAudio = { pc, packets, changedAt: now };
+  if (sentAudio.rtp !== rtp || packets > sentAudio.packets || track.muted) {
+    // track.muted: o sistema calou o aparelho (ligação no celular); volta sozinho quando ela acabar.
+    sentAudio = { rtp, packets, changedAt: now };
   } else if (now - sentAudio.changedAt > STALL_MS) {
     sentAudio.changedAt = now;
     conn.fail(Object.assign(new Error('Seu áudio parou de sair'), { code: 'send_stalled' }));
@@ -1701,7 +2113,7 @@ function personActions(p) {
   return [
     btn('mute', p.muted ? 'mic' : 'mic-off', p.muted ? 'Desmutar' : 'Mutar'),
     inThisServer && btn('voice-kick', 'leave', 'Tirar da sala de voz'),
-    state.account.host && btn('role', 'shield', p.admin ? 'Tirar o cargo de admin' : 'Tornar admin'),
+    state.account.host && !p.guest && btn('role', 'shield', p.admin ? 'Tirar o cargo de admin' : 'Tornar admin'),
     server?.members.includes(p.userId) && btn('kick', 'user-x', `Expulsar de ${server.name}`, 'danger'),
     btn('ban', 'ban', `Banir de ${server?.name || 'servidor'}`, 'danger'),
   ]
@@ -1738,7 +2150,7 @@ function renderPeople() {
           .filter(Boolean)
           .join('')
       : '';
-    const tag = p.host ? '<span class="admin-tag">host</span>' : p.admin ? '<span class="admin-tag">admin</span>' : '';
+    const tag = p.host ? '<span class="admin-tag">host</span>' : p.admin ? '<span class="admin-tag">admin</span>' : p.guest ? '<span class="admin-tag visita">visita</span>' : '';
 
     li.innerHTML = `
       <div class="person-row">
@@ -1784,8 +2196,8 @@ function openPersonMenu(p, x, y, anchor) {
   const where = p.voice && state.channels.get(p.voice);
   const tileKey = `p:${p.id}`;
   const parts = [`<div class="ctx-head"><div class="avatar"></div><div><strong></strong><span></span></div></div>`];
-  if (!mine) parts.push(`<button class="ctx-item" type="button" data-ctx="dm">${icon('chat')}<span>Mensagem privada</span></button>`);
-  if (tiles.has(tileKey)) {
+  if (!mine && !p.guest && !state.account?.guest) parts.push(`<button class="ctx-item" type="button" data-ctx="dm">${icon('chat')}<span>Mensagem privada</span></button>`);
+  if (tiles.has(tileKey) && !naSala()) {
     const pinned = state.pinned.includes(tileKey);
     parts.push(`<button class="ctx-item" type="button" data-ctx="${pinned ? 'unpin' : 'pin'}">${icon(pinned ? 'pin-off' : 'pin')}<span>${pinned ? 'Desafixar do palco' : 'Fixar no palco'}</span></button>`);
   }
@@ -1815,7 +2227,7 @@ function closePersonMenu() {
   $('#ctx-menu').hidden = true;
 }
 
-const PERSON_TARGETS = '#people .person[data-id], #channel-list .ch-member[data-member], #stage .tile[data-key^="p:"]';
+const PERSON_TARGETS = '#people .person[data-id], #channel-list .ch-member[data-member], #stage .tile[data-key^="p:"], #sala .boneco[data-id]';
 
 function personAt(el) {
   return state.participants.get(el.dataset.id || el.dataset.member || el.dataset.key.slice(2));
@@ -1986,9 +2398,14 @@ function renderStage() {
     $('#focus').classList.toggle('single', pinned.length === 1);
     layoutGrid();
   };
+  // Começou uma tela: vai para o palco, onde dá para ver direito. Acabou: volta para a sala.
+  const screens = keys.some((k) => k.startsWith('s:'));
+  if (screens !== hadScreens) cenaForcada = screens ? 'palco' : null;
+  hadScreens = screens;
+  renderCena();
   // Só anima quando a arrumação muda (fixar, desafixar, alguém entrar ou sair), e com o palco à vista.
   const arrangement = `${pinned.join()}|${rest.join()}`;
-  if (arrangement !== stageArrangement && stageArrangement && !$('#stage').hidden) animateTiles(place);
+  if (arrangement !== stageArrangement && stageArrangement && !$('#stage').hidden && !naSala()) animateTiles(place);
   else place();
   stageArrangement = arrangement;
   for (const tile of tiles.values()) if (tile.stream && tile.video.paused) tile.video.play().catch(() => {});
@@ -1996,6 +2413,229 @@ function renderStage() {
 }
 
 let stageArrangement = '';
+let hadScreens = false;
+let cenaForcada = null; // 'palco' enquanto tem tela aberta (até a pessoa escolher outra coisa)
+
+const cenaAtual = () => cenaForcada || state.cena;
+
+// A sala em 3D está à vista agora?
+function naSala() {
+  return !!sala && !!state.voice && !$('#stage').hidden && cenaAtual() === 'sala';
+}
+
+const tvNaSala = () => naSala() && !!state.music?.current && !state.videoNoPainel;
+
+function criarSala() {
+  sala = new Sala($('#sala'), {
+    send,
+    agora: serverNow,
+    euId: () => state.me?.id,
+    servidor: () => state.channels.get(state.voice)?.serverId,
+    pessoas: () => (state.voice ? sortedParticipants().filter((p) => p.voice === state.voice) : []),
+    nivel: voiceLevel,
+    camera(pid) {
+      if (pid === state.me?.id) return local.camera ? { stream: local.camera.stream, espelho: local.facing === 'user' && !settings.camId } : null;
+      const cam = cameraOf(pid);
+      const sub = cam && subs.get(cam.id);
+      return sub?.status === 'ok' ? { stream: sub.mediaStream, espelho: false } : null;
+    },
+    icones: (p) => [p.connecting && p.online && DOTS, !p.micOn && icon('mic-off', 'bad'), p.deafened && icon('headphones-off', 'bad')].filter(Boolean).join(''),
+    musica: () => state.music,
+    mover(pos) {
+      const me = state.participants.get(state.me?.id);
+      if (me) me.pos = pos;
+      send({ type: 'space:move', ...pos });
+      closeSalaHint();
+    },
+    aoMover: () => settings.distancia && applyVolumes(),
+  });
+  setTimeout(() => sala.preparar(), 1200); // depois da animação de entrada, para nenhuma das duas engasgar
+}
+
+// A dica de como andar some quando a pessoa anda pela primeira vez.
+function closeSalaHint() {
+  if ($('#sala-dica').hidden) return;
+  $('#sala-dica').hidden = true;
+  store.set('dicaSala', true);
+}
+
+function setCena(cena) {
+  // O vídeo que estava na TV vai junto para o palco.
+  if (cena === 'palco' && tvNaSala()) state.videoOnStage = true;
+  cenaForcada = null;
+  state.cena = cena;
+  store.set('cena', cena);
+  renderMusic();
+  renderStage();
+}
+
+function renderCena() {
+  const on = naSala();
+  $('#room').classList.toggle('em-sala', on);
+  $('#sala').hidden = !on;
+  $('#modo').hidden = $('#stage').hidden;
+  $('#btn-emotes').hidden = !on;
+  if (!on) toggleEmotes(false);
+  for (const b of $$('#modo button')) b.setAttribute('aria-pressed', String(b.dataset.modo === cenaAtual()));
+  $('#btn-distancia').innerHTML = `${icon('ear')}<span>Som por distância</span>`;
+  $('#btn-distancia').setAttribute('aria-pressed', String(settings.distancia));
+  $('#btn-distancia').title = settings.distancia ? 'Ligado: quem está longe chega mais baixo' : 'Desligado: todo mundo no mesmo volume';
+  const wasOn = sala?.visivel;
+  sala?.mostrar(on);
+  if (on && !wasOn && !store.get('dicaSala', false)) $('#sala-dica').hidden = false;
+  if (on !== wasOn) {
+    applyVolumes();
+    renderVideoPlace();
+  }
+  if (on) {
+    sala.sincronizar();
+    sala.atualizarTv();
+  }
+  renderClima();
+}
+
+// ---------- clima ----------
+// A luz da sala e as cores do app. Numa sala de voz vale o que escolheram lá; se ninguém escolheu
+// (ou fora delas), o da pessoa; e no automático, o da hora do dia.
+
+const climaMeu = () => (CLIMAS[settings.clima] ? settings.clima : climaDaHora());
+const climaAtual = () => state.channels.get(state.voice)?.clima || climaMeu();
+let climaPintado = null;
+
+function renderClima() {
+  if (!state.inRoom) return;
+  const id = climaAtual();
+  if (id !== climaPintado) {
+    climaPintado = id;
+    pintarCasa(id);
+    $('#btn-clima').innerHTML = icon(CLIMAS[id].icone);
+    $('#btn-clima').title = `Clima: ${CLIMAS[id].nome}`;
+    $('#btn-clima').setAttribute('aria-label', `Clima: ${CLIMAS[id].nome}. Trocar`);
+  }
+  sala?.clima(id);
+  ambiente.tocar(settings.ambiente && !state.deafened ? CLIMAS[id].som : null);
+  if (!$('#clima-menu').hidden) renderClimaMenu();
+}
+
+function renderClimaMenu() {
+  const voice = state.channels.get(state.voice);
+  const chosen = voice ? voice.clima : CLIMAS[settings.clima] ? settings.clima : null;
+  $('#clima-para').textContent = voice ? `para todo mundo em ${voice.name}` : 'só para você';
+  const option = (id, c, name, note) => {
+    const swatch = [c.css['panel-2'], c.css.accent, c.css.luz].map((cor) => `<i style="background:${cor}"></i>`).join('');
+    return `<button class="clima-op" type="button" role="radio" data-clima="${id}" aria-checked="${(chosen || '') === id}">
+      <span class="clima-amostra" style="background:${c.css.bg};color:${c.css.accent}">${icon(id ? c.icone : 'clock')}<span class="clima-cores">${swatch}</span></span>
+      <strong>${name}</strong><small>${note}</small></button>`;
+  };
+  const clock = CLIMAS[voice ? climaMeu() : climaDaHora()];
+  const html = [...Object.entries(CLIMAS).map(([id, c]) => option(id, c, c.nome, c.resumo)), option('', clock, 'Automático', `Agora: ${clock.nome}`)].join('');
+  const grid = $('#clima-grade');
+  if (grid.dataset.html !== html) {
+    grid.dataset.html = html;
+    const focused = document.activeElement?.closest?.('.clima-op')?.dataset.clima;
+    grid.innerHTML = html;
+    if (focused !== undefined) $(`.clima-op[data-clima="${focused}"]`, grid)?.focus();
+  }
+  $('#amb-on').checked = settings.ambiente;
+  $('#amb-vol-linha').hidden = !settings.ambiente;
+  $('#amb-vol').value = settings.ambienteVol;
+}
+
+function toggleClimaMenu(open = $('#clima-menu').hidden) {
+  $('#clima-menu').hidden = !open;
+  $('#btn-clima').setAttribute('aria-expanded', String(open));
+  if (open) renderClimaMenu();
+}
+
+function setMyClima(id) {
+  settings.clima = CLIMAS[id] ? id : 'auto';
+  store.set('clima', settings.clima);
+  renderClima();
+}
+
+function pickClima(id) {
+  const voice = state.channels.get(state.voice);
+  if (!voice) return setMyClima(id);
+  // Já muda aqui; o servidor avisa os outros.
+  voice.clima = id || null;
+  send({ type: 'room:clima', clima: voice.clima });
+  renderClima();
+}
+
+// ---------- reagir ----------
+
+function toggleEmotes(open = $('#emotes').hidden) {
+  $('#emotes').hidden = !open;
+  $('#btn-emotes').classList.toggle('on', open);
+  $('#btn-emotes').setAttribute('aria-expanded', String(open));
+}
+
+function bindSala() {
+  $('#emotes').innerHTML =
+    EMOTES.map((e, i) => `<button type="button" data-emote="${e}" title="Tecla ${i + 1}">${e}</button>`).join('') +
+    `<button type="button" data-emote="pulo" title="Pular (Espaço)" aria-label="Pular">${icon('jump')}</button>`;
+  $('#btn-emotes').addEventListener('click', () => toggleEmotes());
+  $('#emotes').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-emote]');
+    if (b) sala?.reagir(b.dataset.emote);
+  });
+  $('#modo').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-modo]');
+    if (b) setCena(b.dataset.modo);
+  });
+  $('#sala-dica-x').addEventListener('click', closeSalaHint);
+  $('#btn-distancia').addEventListener('click', () => {
+    settings.distancia = !settings.distancia;
+    store.set('distancia', settings.distancia);
+    renderCena();
+    applyVolumes();
+    if (settings.distancia) sala?.mostrarAlcance();
+    toast(settings.distancia ? 'Perto, a voz chega inteira; no outro canto da sala, baixinha.' : 'Todo mundo no mesmo volume, não importa onde está.', { timeout: 4000 });
+  });
+  const openVideoTab = () => {
+    $('#room').classList.remove('side-hidden');
+    store.set('sideHidden', false);
+    setTab('music');
+    $('#music-url').focus();
+  };
+  $('#sala-tv').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (state.music?.current && state.videoNoPainel) return bringVideoToStage();
+    openVideoTab();
+  });
+  $('#sala-tv').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.click();
+  });
+  $('#btn-clima').addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleClimaMenu();
+  });
+  $('#clima-grade').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-clima]');
+    if (b) pickClima(b.dataset.clima);
+  });
+  $('#amb-on').addEventListener('change', (e) => {
+    settings.ambiente = e.target.checked;
+    store.set('ambiente', settings.ambiente);
+    renderClima();
+    renderClimaMenu();
+    if (settings.ambiente && !CLIMAS[climaAtual()].som) toast(`O clima ${CLIMAS[climaAtual()].nome} não tem som ambiente. Tente Chuva, Abajur ou Manhã.`);
+  });
+  $('#amb-vol').addEventListener('input', (e) => {
+    settings.ambienteVol = Number(e.target.value);
+    store.set('ambienteVol', settings.ambienteVol);
+    ambiente.ajustar(settings.ambienteVol / 100);
+  });
+  document.addEventListener('click', (e) => {
+    // composedPath: escolher um clima redesenha o menu, e aí o botão clicado já não está mais dentro dele.
+    const inside = e.composedPath().some((el) => el.id === 'clima-menu' || el.id === 'btn-clima');
+    if (!$('#clima-menu').hidden && !inside) toggleClimaMenu(false);
+    if (!$('#emotes').hidden && !e.target.closest('#emotes, #btn-emotes')) toggleEmotes(false);
+  });
+}
 
 // Coloca os quadros de keys dentro de box, nessa ordem, mexendo só no que mudou de lugar
 // (tirar e pôr de volta um vídeo faz ele piscar).
@@ -2440,9 +3080,11 @@ function onServerJoined({ id, name, already }) {
   if (!open()) setTimeout(open, 300);
 }
 
-async function copyInvite(s) {
-  if (!s?.invite) return;
-  const link = inviteLink(s);
+function copyInvite(s) {
+  if (s?.invite) copyLink(inviteLink(s), `Link de convite de ${s.name}`);
+}
+
+async function copyLink(link, what) {
   try {
     await navigator.clipboard.writeText(link);
   } catch {
@@ -2454,14 +3096,84 @@ async function copyInvite(s) {
     area.remove();
     if (!copied) {
       try {
-        prompt(`Link de convite de ${s.name}:`, link);
+        prompt(`${what}:`, link);
       } catch {
-        toast(`Convite de ${s.name}: ${link}`, { timeout: 20000 });
+        toast(`${what}: ${link}`, { timeout: 20000 });
       }
       return;
     }
   }
-  toast(`Link de convite de ${s.name} copiado.`);
+  toast(`${what} copiado.`);
+}
+
+// ---------- passe de visita ----------
+// Um link que abre a porta sem conta até a hora escolhida. Quem entra por ele sai sozinho no fim.
+
+const passLink = (code) => `${location.origin}/visita/${code}`;
+let passChoice = 0;
+
+function passOptions() {
+  const hours = (h) => Date.now() + h * 3_600_000;
+  const morning = new Date();
+  if (morning.getHours() >= 4) morning.setDate(morning.getDate() + 1);
+  morning.setHours(6, 0, 0, 0);
+  return [
+    { name: 'Só hoje', until: morning.getTime() },
+    { name: '3 horas', until: hours(3) },
+    { name: '3 dias', until: hours(72) },
+  ];
+}
+
+function openPasses() {
+  if (!currentServer()?.invite) return;
+  passChoice = 0;
+  renderPasses();
+  $('#pass-dialog').showModal();
+}
+
+function renderPasses() {
+  const s = currentServer();
+  $('#pass-title').textContent = `Passe de visita para ${s?.name || ''}`;
+  $('#pass-opcoes').innerHTML = passOptions()
+    .map((o, i) => `<button class="pass-op" type="button" role="radio" aria-checked="${i === passChoice}" data-pass-op="${i}"><strong>${o.name}</strong><small>${untilText(o.until)}</small></button>`)
+    .join('');
+  $('#pass-lista').replaceChildren(
+    ...(s?.passes || []).map((x) => {
+      const li = document.createElement('li');
+      li.className = 'admin-item';
+      li.innerHTML = `<div class="admin-row"><div class="admin-main"><div class="admin-name"></div><div class="admin-sub"></div></div>
+        <button class="btn secondary small" type="button" data-pass-copy="${x.code}">${icon('link')}Copiar link</button>
+        <button class="icon-btn sm" type="button" data-pass-cancel="${x.code}" aria-label="Cancelar o passe" title="Cancelar o passe">${icon('x')}</button></div>`;
+      $('.admin-name', li).textContent = `Vale ${untilText(x.exp)}`;
+      $('.admin-sub', li).textContent = `Criado por ${x.by} · ${x.guests ? `${x.guests} ${x.guests === 1 ? 'visita entrou' : 'visitas entraram'}` : 'ninguém usou ainda'}`;
+      return li;
+    }),
+  );
+}
+
+function copyPass(code) {
+  copyLink(passLink(code), 'Link do passe de visita');
+  if ($('#pass-dialog').open) renderPasses();
+}
+
+function bindPasses() {
+  $('#pass-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    send({ type: 'pass:create', serverId: currentServer()?.id, until: passOptions()[passChoice].until });
+  });
+  $('#pass-close').addEventListener('click', () => $('#pass-dialog').close());
+  $('#pass-dialog').addEventListener('click', (e) => {
+    const op = e.target.closest('[data-pass-op]');
+    if (op) {
+      passChoice = Number(op.dataset.passOp);
+      renderPasses();
+      $(`[data-pass-op="${passChoice}"]`).focus();
+    }
+    const copy = e.target.closest('[data-pass-copy]');
+    if (copy) copyPass(copy.dataset.passCopy);
+    const cancel = e.target.closest('[data-pass-cancel]');
+    if (cancel) send({ type: 'pass:cancel', serverId: currentServer()?.id, code: cancel.dataset.passCancel });
+  });
 }
 
 // Sem servidor nenhum: a tela de "que pena" cobre a sala até chegar um convite.
@@ -2502,8 +3214,11 @@ function renderServerMenu() {
     $('.server-item-name', b).textContent = text;
     items.push(b);
   };
-  if (current?.invite) extra('invite', 'link', `Copiar convite de ${current.name}`);
-  extra('join', 'plus', 'Entrar com um convite');
+  if (current?.invite) {
+    extra('invite', 'link', `Copiar convite de ${current.name}`);
+    extra('pass', 'door', 'Passe de visita (sem conta)');
+  }
+  if (!state.account?.guest) extra('join', 'plus', 'Entrar com um convite');
   if (state.account?.host) extra('servers', 'settings', 'Gerenciar servidores');
   $('#server-menu').replaceChildren(...items);
 }
@@ -2572,11 +3287,12 @@ function renderRail() {
       unread: serverUnread(s),
       title: s.name,
     });
-    $('button', el).innerHTML = serverBadge(s);
+    $('button', el).innerHTML = `<span class="rail-face">${serverBadge(s)}</span>`;
+    $('button', el).style.backgroundImage = azulejo(s.id, 4, 4, 12);
     $('button', el).setAttribute('aria-label', s.name);
     items.push(el);
   }
-  items.push(item(`<button class="rail-btn ghost" type="button" data-rail="join" aria-label="Entrar com um convite">${icon('plus')}</button>`, { title: 'Entrar com um convite' }));
+  if (!state.account?.guest) items.push(item(`<button class="rail-btn ghost" type="button" data-rail="join" aria-label="Entrar com um convite">${icon('plus')}</button>`, { title: 'Entrar com um convite' }));
   if (state.account?.host) {
     items.push(item(`<button class="rail-btn ghost muted" type="button" data-rail="servers" aria-label="Gerenciar servidores">${icon('settings')}</button>`, { title: 'Gerenciar servidores' }));
   }
@@ -2710,9 +3426,10 @@ function onDirectory(d) {
   syncMusic();
   renderAll();
   renderServersPanel();
+  if ($('#pass-dialog').open) renderPasses();
 }
 
-const accountOf = (a) => ({ id: a.id, email: a.email, name: a.name, admin: a.admin, host: a.host, muted: !!a.muted, avatar: a.avatar || null });
+const accountOf = (a) => ({ id: a.id, email: a.email, name: a.name, admin: a.admin, host: a.host, muted: !!a.muted, avatar: a.avatar || null, guest: !!a.guest, guestUntil: a.guestUntil || null });
 
 // O host deu ou tirou o cargo de admin desta conta, ou um admin mutou ou desmutou.
 function onAccount(account, by) {
@@ -2791,6 +3508,7 @@ function renderView() {
   const ch = currentView();
   // Conversas privadas sem nenhuma aberta: a tela de "comece uma conversa".
   const emptyDm = state.dm && !ch;
+  $('#view-sub').textContent = '';
   $('#dm-empty').hidden = !emptyDm;
   $('#text-chat').hidden = emptyDm;
   if (emptyDm) {
@@ -2807,7 +3525,12 @@ function renderView() {
   $('#stage').hidden = !voiceView;
   $('#text-view').hidden = voiceView;
   if (voiceView && wasHidden) requestAnimationFrame(layoutGrid);
-  if (!voiceView) {
+  if (voiceView) {
+    const here = sortedParticipants().filter((p) => p.voice === ch.id).length;
+    $('#text-title').textContent = ch.name;
+    $('#text-icon').innerHTML = icon('volume');
+    $('#view-sub').textContent = here > 1 ? `${here} pessoas` : 'só você por enquanto';
+  } else {
     $('#text-title').textContent = ch.kind === 'dm' ? dmOther(ch).name : ch.name;
     $('#text-icon').innerHTML = icon(ch.kind === 'dm' ? 'at' : 'hash');
     if (textChat.channelId !== ch.id) bindChat(textChat, ch.id);
@@ -2821,6 +3544,23 @@ function renderView() {
   // O chat ao lado é o da sala de voz: só existe dentro de uma.
   $('#tab-chat').hidden = !state.voice;
   if (!state.voice && state.tab === 'chat') setTab('people');
+}
+
+// A janela da sala na lista: cada vidro tem a cor de alguém que está lá dentro. Vazia, fica apagada.
+function windowEl(members) {
+  const span = document.createElement('span');
+  span.className = 'janela';
+  span.classList.toggle('acesa', members.length > 0);
+  for (let i = 0; i < 4; i++) {
+    const pane = document.createElement('i');
+    const p = members.length && members[i % members.length];
+    if (p) {
+      pane.style.setProperty('--c', p.color);
+      pane.dataset.speaker = p.id;
+    }
+    span.append(pane);
+  }
+  return span;
 }
 
 function renderChannels() {
@@ -2838,8 +3578,8 @@ function renderChannels() {
   $('#channel-list').classList.toggle('can-edit', !!state.account?.admin);
   const view = currentView();
   const groups = [
+    ['voice', 'Salas de voz'],
     ['text', 'Canais de texto'],
-    ['voice', 'Canais de voz'],
   ].map(([kind, title]) => {
     const group = document.createElement('div');
     group.className = 'ch-group';
@@ -2855,11 +3595,19 @@ function renderChannels() {
       row.classList.toggle('connected', ch.id === state.voice);
       row.classList.toggle('unread', kind === 'text' && isUnread(ch));
       const playing = state.musics.get(ch.id)?.playing ? icon('tvplay', 'ch-music') : '';
-      row.innerHTML = `<button class="ch" type="button" data-channel="${ch.id}">${icon(kind === 'voice' ? 'volume' : 'hash')}<span class="ch-name"></span>${playing}</button><button class="icon-btn sm ch-edit" type="button" data-edit="${ch.id}" aria-label="Editar canal" title="Editar canal">${icon('settings')}</button>`;
+      row.innerHTML = `<button class="ch" type="button" data-channel="${ch.id}">${kind === 'voice' ? '' : icon('hash')}<span class="ch-name"></span>${playing}</button><button class="icon-btn sm ch-edit" type="button" data-edit="${ch.id}" aria-label="Editar canal" title="Editar canal">${icon('settings')}</button>`;
       $('.ch-name', row).textContent = ch.name;
-      group.append(row);
-      if (kind !== 'voice') continue;
+      if (kind !== 'voice') {
+        group.append(row);
+        continue;
+      }
       const members = sortedParticipants().filter((p) => p.voice === ch.id);
+      $('.ch', row).prepend(windowEl(members));
+      const card = document.createElement('div');
+      card.className = 'quarto';
+      card.classList.toggle('acesa', members.length > 0);
+      card.append(row);
+      group.append(card);
       if (!members.length) continue;
       const ul = document.createElement('ul');
       ul.className = 'ch-members';
@@ -2887,12 +3635,17 @@ function renderChannels() {
         $('.ch-member-name', li).textContent = p.name;
         ul.append(li);
       }
-      group.append(ul);
+      card.append(ul);
     }
     return group;
   });
   $('#channel-list').replaceChildren(...groups);
   $('#server-name').textContent = currentServer()?.name || '';
+  const wall = $('#server-azulejo');
+  if (wall.dataset.id !== currentServer()?.id) {
+    wall.dataset.id = currentServer()?.id || '';
+    wall.style.backgroundImage = azulejo(currentServer()?.id, 12, 2, 24);
+  }
   renderVoiceStatus();
 }
 
@@ -3052,6 +3805,9 @@ function onChatMessage(m) {
     c.list.push(m);
     for (const view of chatViews) if (view.channelId === m.channelId) appendChat(view, m);
   }
+  typing.get(m.channelId)?.delete(m.pid);
+  renderTyping();
+  if (m.channelId === state.voice) sala?.falarNoBalao(m.pid, m.text || (m.attachments?.length ? '📎' : ''));
   if (m.pid === state.me?.id || isChatVisible(m.channelId)) markRead(m.channelId);
   else if (ch?.kind === 'dm') {
     sound('on');
@@ -3068,6 +3824,71 @@ function onChatDeleted({ channelId, id }) {
   if (!c) return;
   c.list = c.list.filter((m) => m.id !== id);
   for (const view of chatViews) if (view.channelId === channelId) renderChatView(view, { keepScroll: true });
+}
+
+// ---------- quem está digitando ----------
+
+const typing = new Map(); // id do canal -> Map(id da pessoa -> { name, until })
+
+function onTyping({ channelId, id, name }) {
+  if (!typing.has(channelId)) typing.set(channelId, new Map());
+  typing.get(channelId).set(id, { name, until: Date.now() + 3500 });
+  if (channelId === state.voice) sala?.digitando(id);
+  renderTyping();
+  setTimeout(renderTyping, 3600);
+}
+
+function renderTyping() {
+  for (const view of chatViews) {
+    const names = [...(typing.get(view.channelId)?.values() || [])].filter((t) => t.until > Date.now()).map((t) => t.name);
+    const text = names.length > 2 ? 'Várias pessoas estão digitando' : names.length === 2 ? `${names[0]} e ${names[1]} estão digitando` : names.length ? `${names[0]} está digitando` : '';
+    view.typing.classList.toggle('on', !!text);
+    if (text) $('span', view.typing).textContent = text;
+  }
+}
+
+// ---------- reações nas mensagens ----------
+
+const CHAT_REACTIONS = ['❤️', '😂', '👍', '🔥', '😮', '💀'];
+
+function onChatReactions({ channelId, id, reactions }) {
+  const m = chats.get(channelId)?.list.find((x) => x.id === id);
+  if (!m) return;
+  m.reactions = reactions;
+  for (const view of chatViews) {
+    if (view.channelId !== channelId) continue;
+    const old = $(`.msg[data-id="${id}"] .reacoes`, view.box);
+    if (!old) continue;
+    const stick = view.stick;
+    old.replaceWith(reactionsEl(m, old));
+    if (stick) view.box.scrollTop = view.box.scrollHeight;
+  }
+}
+
+function authorName(key) {
+  if (key === myAuthor()) return 'você';
+  const p = [...state.participants.values()].find((x) => `u:${x.userId}` === key);
+  return p?.name || 'alguém que saiu';
+}
+
+// before: a linha antiga, para animar só a reação que acabou de chegar.
+function reactionsEl(m, before = null) {
+  const box = document.createElement('div');
+  box.className = 'reacoes';
+  for (const [e, who] of Object.entries(m.reactions || {})) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'reacao';
+    b.dataset.react = e;
+    b.classList.toggle('minha', who.includes(myAuthor()));
+    b.innerHTML = `<span>${escapeText(e)}</span> ${who.length}`;
+    b.title = who.map(authorName).join(', ');
+    b.setAttribute('aria-label', `${e} de ${b.title}`);
+    if (before && $(`[data-react="${e}"]`, before)?.dataset.n !== String(who.length)) b.classList.add('nova');
+    b.dataset.n = who.length;
+    box.append(b);
+  }
+  return box;
 }
 
 // A sala de voz esvaziou e o chat dela foi apagado.
@@ -3104,7 +3925,8 @@ function messageEl(m, prev) {
   el.dataset.id = m.id;
   // Mensagens seguidas da mesma pessoa ficam juntas, sem repetir foto e nome.
   el.classList.toggle('cont', !!prev && prev.author === m.author && m.ts - prev.ts < 5 * 60_000);
-  el.innerHTML = `<div class="avatar xs"></div><div class="msg-body"><div class="msg-head"><span class="msg-name"></span><span class="msg-time"></span></div><div class="msg-text"></div><div class="atts"></div></div>`;
+  el.innerHTML = `<div class="avatar xs"></div><div class="msg-body"><div class="msg-head"><span class="msg-name"></span><span class="msg-time"></span></div><div class="msg-text"></div><div class="atts"></div></div>
+    <div class="msg-acts">${CHAT_REACTIONS.map((e) => `<button type="button" data-react="${e}" title="Reagir com ${e}">${e}</button>`).join('')}</div>`;
   paintAvatar($('.avatar', el), m);
   $('.msg-name', el).textContent = m.name;
   $('.msg-time', el).textContent = fmtWhen(m.ts);
@@ -3114,8 +3936,9 @@ function messageEl(m, prev) {
   const atts = $('.atts', el);
   for (const a of m.attachments || []) atts.append(attachmentEl(a));
   if (!atts.children.length) atts.remove();
+  $('.msg-body', el).append(reactionsEl(m));
   if (m.author === myAuthor()) {
-    el.insertAdjacentHTML('beforeend', `<button class="icon-btn sm msg-del" type="button" data-delete-msg="${m.id}" aria-label="Apagar mensagem" title="Apagar mensagem">${icon('trash')}</button>`);
+    $('.msg-acts', el).insertAdjacentHTML('beforeend', `<button class="icon-btn sm msg-del" type="button" data-delete-msg="${m.id}" aria-label="Apagar mensagem" title="Apagar mensagem">${icon('trash')}</button>`);
   }
   return el;
 }
@@ -3165,11 +3988,14 @@ function attachmentEl(a) {
 
 // ---------- caixa de mensagens (a mesma para o canal de texto e para o chat da sala de voz) ----------
 
+const DOTS_TYPING = '<b class="dots" aria-hidden="true"><i></i><i></i><i></i></b>';
+
 function makeChatView(root) {
   root.innerHTML = `
     <div class="messages"></div>
     <div class="pending" hidden></div>
     <div class="chat-status" hidden></div>
+    <div class="chat-typing">${DOTS_TYPING}<span></span></div>
     <form class="inline-form chat-form">
       <button class="icon-btn attach" type="button" aria-label="Anexar arquivo" title="Anexar arquivo (ou cole uma imagem com Ctrl+V)">${icon('paperclip')}</button>
       <input type="file" multiple hidden>
@@ -3185,6 +4011,8 @@ function makeChatView(root) {
     box: $('.messages', root),
     tray: $('.pending', root),
     status: $('.chat-status', root),
+    typing: $('.chat-typing', root),
+    lastTyping: 0,
     form: $('form', root),
     input: $('input.input', root),
     picker: $('input[type="file"]', root),
@@ -3192,6 +4020,11 @@ function makeChatView(root) {
   view.form.addEventListener('submit', (e) => {
     e.preventDefault();
     sendChat(view);
+  });
+  view.input.addEventListener('input', () => {
+    if (!view.input.value.trim() || Date.now() - view.lastTyping < 2000) return;
+    view.lastTyping = Date.now();
+    send({ type: 'typing', channelId: view.channelId });
   });
   view.input.addEventListener('paste', (e) => {
     const files = [...(e.clipboardData?.files || [])];
@@ -3226,6 +4059,14 @@ function makeChatView(root) {
     if (older && c?.more) loadHistory(view.channelId, c.list[0]?.id);
     const img = e.target.closest('.att-img');
     if (img) openLightbox(img);
+    const react = e.target.closest('[data-react]');
+    if (react) return send({ type: 'chat:react', channelId: view.channelId, id: react.closest('.msg').dataset.id, e: react.dataset.react });
+    // No celular não tem mouse para passar por cima: um toque na mensagem mostra as reações.
+    if (matchMedia('(hover: none)').matches && !e.target.closest('a, button, video, audio, .att-img')) {
+      const msg = e.target.closest('.msg');
+      for (const el of $$('.msg.aberta', view.box)) if (el !== msg) el.classList.remove('aberta');
+      msg?.classList.toggle('aberta');
+    }
     const del = e.target.closest('[data-delete-msg]');
     if (del && confirm('Apagar esta mensagem? Não dá para desfazer.')) {
       send({ type: 'chat:delete', channelId: view.channelId, id: del.dataset.deleteMsg });
@@ -3237,6 +4078,8 @@ function makeChatView(root) {
 
 function bindChat(view, id) {
   view.channelId = id;
+  view.lastTyping = 0;
+  requestAnimationFrame(renderTyping);
   view.stick = true;
   const c = chatOf(id);
   if (!c.loaded) loadHistory(id);
@@ -3476,6 +4319,7 @@ function bindChannels() {
     if (!act) return;
     toggleServerMenu(false);
     if (act === 'invite') copyInvite(currentServer());
+    else if (act === 'pass') openPasses();
     else if (act === 'servers') openServersPanel();
     else if (act === 'join') {
       const code = prompt('Cole o link ou o código de convite:');
@@ -3496,6 +4340,12 @@ function bindChannels() {
   $('#lightbox').addEventListener('click', (e) => {
     if (!e.target.closest('.lightbox-link')) $('#lightbox').close();
   });
+  window.addEventListener('online', onNetworkChange);
+  navigator.connection?.addEventListener?.('change', onNetworkChange);
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+    clearTimeout(devicesTimer);
+    devicesTimer = setTimeout(onDevicesChanged, 1200); // um fone avisa várias vezes seguidas
+  });
   // Ctrl+V com uma imagem copiada, sem precisar clicar na caixa de mensagem antes.
   document.addEventListener('paste', (e) => {
     if (!state.inRoom || e.target.closest?.('input, textarea, [contenteditable]')) return;
@@ -3507,6 +4357,9 @@ function bindChannels() {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !state.inRoom) return;
+    // Voltou para a aba (ou desbloqueou o celular): confere logo se a chamada continua de pé.
+    if (ws?.readyState === WebSocket.CLOSED) connect();
+    checkHealth();
     for (const view of chatViews) if (view.channelId && isChatVisible(view.channelId)) markRead(view.channelId);
   });
 }
@@ -3812,8 +4665,8 @@ function renderMusic() {
       : 'Entre numa sala de voz para ver e colocar vídeos. Cada sala tem os seus.';
   $('#yt-empty').hidden = !!current;
   $('#yt-full').hidden = !current;
-  $('#yt-pin').hidden = !current || !inVoice || state.videoOnStage;
-  $('#yt-slot').classList.toggle('away', state.videoOnStage && inVoice);
+  renderVideoPlace();
+  sala?.atualizarTv();
   if (!current && isVideoFull()) toggleVideoFull(false);
   if (state.videoOnStage) renderStage();
   $('#music-url').disabled = !inVoice;
@@ -3839,6 +4692,19 @@ function renderMusic() {
     }),
   );
   renderMusicProgress();
+}
+
+// O vídeo aparece num lugar só: a TV da sala, um quadro do palco ou o painel.
+function renderVideoPlace() {
+  const onTv = tvNaSala();
+  const onStage = !onTv && state.videoOnStage && !!state.voice && !naSala();
+  $('#yt-slot').classList.toggle('away', onTv || onStage);
+  $('#yt-away-text').textContent = onTv ? 'Está passando na TV da sala.' : 'O vídeo está no palco.';
+  const tv = naSala();
+  $('#yt-pin').title = tv ? 'Passar na TV da sala' : 'Levar para o palco, junto das telas e das pessoas (lá dá para fixar)';
+  $('#yt-pin').setAttribute('aria-label', tv ? 'Passar na TV da sala' : 'Levar para o palco');
+  $('#yt-pin').hidden = !state.music?.current || !state.voice || onTv || onStage;
+  $('#sala-tv .tv-dica').textContent = state.music?.current ? 'Ver aqui na TV' : 'Colocar um vídeo';
 }
 
 function renderMusicProgress() {
@@ -3869,7 +4735,8 @@ function fmtTime(seconds) {
 function videoSlot() {
   const ghost = $('.drag-ghost.video-tile');
   if (ghost) return { el: ghost, clip: null, stage: true, floating: true };
-  if (state.videoOnStage && !$('#stage').hidden) {
+  if (tvNaSala()) return { el: $('#sala-tv'), clip: null, stage: false, tv: true };
+  if (state.videoOnStage && !$('#stage').hidden && !naSala()) {
     const tile = tiles.get(VIDEO_KEY);
     if (tile?.el.isConnected) {
       const box = tile.el.parentElement;
@@ -3879,7 +4746,7 @@ function videoSlot() {
   }
   const slot = $('#yt-slot');
   const panel = slot.closest('.panel');
-  if (panel.classList.contains('inactive') || slot.classList.contains('away')) return null;
+  if (panel.classList.contains('inactive') || slot.classList.contains('away') || $('#room').classList.contains('side-hidden')) return null;
   return { el: slot, clip: panel, stage: false };
 }
 
@@ -3933,11 +4800,12 @@ function syncVideoBox() {
         .map((v) => `${Math.max(0, v)}px`)
         .join(' ')
     : '';
-  const box = `${b.left}|${b.top}|${b.width}|${b.height}|${b.transform}|${b.origin}|${clip}|${slot.stage}|${!!slot.floating}`;
+  const box = `${b.left}|${b.top}|${b.width}|${b.height}|${b.transform}|${b.origin}|${clip}|${slot.stage}|${!!slot.tv}|${!!slot.floating}`;
   if (box === videoBox) return;
   videoBox = box;
   wrap.classList.remove('off');
   wrap.classList.toggle('on-stage', slot.stage);
+  wrap.classList.toggle('on-tv', !!slot.tv);
   wrap.classList.toggle('floating', !!slot.floating);
   Object.assign(wrap.style, {
     left: `${b.left}px`,
@@ -3954,7 +4822,8 @@ function syncVideoBox() {
 // dá para fixar, arrastar, pôr em tela cheia ou mandar de volta para a aba Vídeo.
 function bringVideoToStage() {
   if (!state.voice) return toast('Entre numa sala de voz para levar o vídeo ao palco.');
-  state.videoOnStage = true;
+  if (cenaAtual() === 'sala') state.videoNoPainel = false;
+  else state.videoOnStage = true;
   showView(state.voice);
   renderMusic();
 }
@@ -4434,8 +5303,12 @@ async function openSettings() {
   $('#set-avatar-hint').textContent = 'Sua foto aparece para todo mundo no lugar das iniciais.';
   renderSettingsAvatar();
   const role = state.account?.host ? ' (host)' : state.account?.admin ? ' (admin)' : '';
-  $('#set-email').textContent = `Conta: ${state.account?.email || ''}${role}`;
-  $('#pw-change').hidden = false;
+  const guest = !!state.account?.guest;
+  $('#set-email').textContent = guest ? `De visita ${untilText(state.account.guestUntil)}. Depois disso você sai sozinho; para ficar, crie sua conta.` : `Conta: ${state.account?.email || ''}${role}`;
+  $('#btn-virar-conta').hidden = !guest;
+  $('#set-clima').replaceChildren(new Option(`Automático (agora: ${CLIMAS[climaDaHora()].nome})`, 'auto'), ...Object.entries(CLIMAS).map(([id, c]) => new Option(c.nome, id)));
+  $('#set-clima').value = settings.clima;
+  $('#pw-change').hidden = guest;
   $('#pw-change').open = false;
   $('#pw-error').textContent = '';
   $('#btn-admin').hidden = !state.account?.admin;
@@ -4499,11 +5372,14 @@ function bindSettings() {
   $('#set-mic').addEventListener('change', async (e) => {
     settings.micId = e.target.value;
     store.set('micId', settings.micId);
-    if (!local.mic) return;
+    const mic = local.mic;
+    if (!mic) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() });
-      await replaceLocalTrack(local.mic, stream.getAudioTracks()[0]);
-      attachMeter(state.me.id, local.mic.stream);
+      if (local.mic !== mic) return stream.getTracks().forEach((t) => t.stop());
+      await replaceLocalTrack(mic, stream.getAudioTracks()[0]);
+      watchMicTrack(mic);
+      attachMeter(state.me.id, mic.stream);
     } catch (err) {
       reportError(err, 'mic');
     }
@@ -4511,8 +5387,7 @@ function bindSettings() {
   $('#set-out').addEventListener('change', (e) => {
     settings.outId = e.target.value;
     store.set('outId', settings.outId);
-    for (const el of $$('#audio-sink audio')) el.setSinkId?.(settings.outId).catch(() => {});
-    audioCtx?.setSinkId?.(settings.outId).catch(() => {});
+    applyOutput();
   });
   $('#set-cam').addEventListener('change', async (e) => {
     settings.camId = e.target.value;
@@ -4536,6 +5411,13 @@ function bindSettings() {
   $('#set-quality').addEventListener('change', (e) => {
     settings.quality = e.target.value;
     store.set('quality', settings.quality);
+  });
+  $('#set-clima').addEventListener('change', (e) => setMyClima(e.target.value));
+  // A visita gostou da casa: vai para o cadastro (o servidor lembra onde ela estava).
+  $('#btn-virar-conta').addEventListener('click', () => {
+    store.set('email', '');
+    location.href = '/#conta';
+    location.reload();
   });
   $('#set-autowatch').addEventListener('change', (e) => {
     settings.autoWatch = e.target.checked;
@@ -4608,10 +5490,14 @@ function bindRoomUi() {
   $('#connect-retry').addEventListener('click', retryConnect);
   $('#yt-full').addEventListener('click', () => toggleVideoFull());
   $('#yt-pin').addEventListener('click', bringVideoToStage);
-  $('#yt-back').addEventListener('click', () => tileAction(VIDEO_KEY, 'close'));
+  $('#yt-back').addEventListener('click', () => {
+    if (!tvNaSala()) return tileAction(VIDEO_KEY, 'close');
+    state.videoNoPainel = true;
+    renderMusic();
+  });
   // A roda do mouse em cima do vídeo rola a aba (o player não está dentro dela na página).
   $('#yt-wrap').addEventListener('wheel', (e) => {
-    if (!$('#yt-wrap').classList.contains('on-stage')) $('#yt-slot').closest('.panel').scrollBy(0, e.deltaY);
+    if (!$('#yt-wrap').matches('.on-stage, .on-tv')) $('#yt-slot').closest('.panel').scrollBy(0, e.deltaY);
   }, { passive: true });
   $('#yt-wrap').addEventListener('dblclick', () => toggleVideoFull());
   document.addEventListener('fullscreenchange', renderVideoFull);
@@ -4625,9 +5511,13 @@ function bindRoomUi() {
   bindRail();
   bindPersonMenu();
   bindSoundpad();
+  bindSala();
+  bindPasses();
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && $('#yt-wrap').classList.contains('pseudo-full')) return toggleVideoFull(false);
+    if (e.key === 'Escape' && !$('#clima-menu').hidden) return toggleClimaMenu(false);
+    if (e.key === 'Escape' && !$('#emotes').hidden) return toggleEmotes(false);
     if (e.key === 'Escape' && !$('#soundpad').hidden) return toggleSoundpad(false);
     if (e.key === 'Escape' && state.pinned.length && !document.fullscreenElement) {
       state.pinned = [];

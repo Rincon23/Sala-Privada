@@ -2,14 +2,23 @@
 // O mesmo texto vai para o log do servidor.
 
 const DEVICE = {
-  mic: { o: 'o microfone', O: 'O microfone' },
-  cam: { o: 'a câmera', O: 'A câmera' },
+  mic: { o: 'o microfone', O: 'O microfone', usado: 'usado' },
+  cam: { o: 'a câmera', O: 'A câmera', usado: 'usada' },
 };
+
+// Bloquear o acesso direto à rede é uma opção de privacidade do Brave (e de extensões de VPN) que impede qualquer chamada.
+const REDE = navigator.brave
+  ? 'No Brave, abra brave://settings/privacy e deixe "Política de tratamento de IP do WebRTC" em "Padrão"; se já estiver, desligue a VPN ou troque de rede (4G, outro Wi-Fi).'
+  : 'sua rede pode estar bloqueando chamadas: desligue a VPN ou troque de rede (4G, outro Wi-Fi).';
+
+// Erros do aparelho (microfone, câmera): repetir sozinho não resolve, quem resolve é a pessoa.
+export const errorCode = (err) => (err instanceof DOMException ? err.name : err?.code || err?.name || 'unknown');
 
 // what: 'mic' | 'cam' | 'screen' | 'watch' | 'send' | 'receive' | 'connect' | 'file'
 // label: nome do que estava sendo feito (ex.: "a tela de Ana")
 export function explain(err, what, label = '') {
-  const code = err?.code || err?.name || 'unknown';
+  // DOMException.code é um número antigo (NotFoundError = 8): o que diz o erro é o name.
+  const code = errorCode(err);
   const device = DEVICE[what];
 
   if (device) {
@@ -17,7 +26,7 @@ export function explain(err, what, label = '') {
       return {
         code,
         text: `O navegador bloqueou ${device.o}.`,
-        action: `Clique no cadeado ao lado do endereço, permita ${device.o} e recarregue a página.`,
+        action: `Clique no ícone à esquerda do endereço, permita ${device.o} e tente de novo.`,
       };
     }
     if (code === 'NotFoundError' || code === 'OverconstrainedError') {
@@ -26,7 +35,7 @@ export function explain(err, what, label = '') {
     if (code === 'NotReadableError' || code === 'AbortError') {
       return {
         code,
-        text: `${device.O} está sendo usado por outro programa.`,
+        text: `${device.O} está sendo ${device.usado} por outro programa.`,
         action: 'Feche o outro programa (Discord, Zoom, OBS…) e tente de novo.',
       };
     }
@@ -49,13 +58,14 @@ export function explain(err, what, label = '') {
     case 'http_401':
       return { code, text: 'Sua entrada na sala expirou.', action: 'Recarregue a página.' };
     case 'session_error':
+    case 'forbidden':
     case 'closed':
       return { code, text: 'A conexão de voz e vídeo caiu.', action: 'Reconectando sozinho…' };
     case 'invalid_session_description':
       return {
         code,
         text: 'Seu navegador e o servidor de mídia não se entenderam.',
-        action: 'Reconectando sozinho. Se continuar, recarregue a página ou use Chrome, Edge ou Brave atualizados.',
+        action: 'Reconectando sozinho. Se continuar, recarregue a página ou use o Chrome ou o Brave atualizado.',
       };
     case 'not_found_track_error':
     case 'empty_track_error':
@@ -91,7 +101,7 @@ export function explain(err, what, label = '') {
       return {
         code,
         text: 'Não consegui conectar ao servidor de voz e vídeo.',
-        action: 'Tentando de novo… Se continuar, sua rede pode estar bloqueando chamadas: desligue a VPN ou troque de rede (4G, outro Wi-Fi).',
+        action: `Tentando de novo… Se continuar: ${REDE}`,
       };
     case 'network':
       return { code, text: 'Sem conexão com o servidor da sala.', action: 'Confira sua internet.' };
