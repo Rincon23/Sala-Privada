@@ -2662,13 +2662,26 @@ attachmentRoutes.get('/:id', (req, res) => {
 
 app.use('/api/attachments', attachmentRoutes);
 
-app.use(
-  express.static(path.join(ROOT, 'public'), {
-    setHeaders(res) {
-      res.setHeader('Cache-Control', 'no-cache');
-    },
-  }),
-);
+// Os arquivos do app levam a versão no endereço (/v/VERSAO/js/app.js). Sem isso, quem já usava a sala ficava
+// com o app.js e o app.css antigos por até 4 h depois de uma atualização, mesmo apertando F5: o Cloudflare
+// troca o "no-cache" dos arquivos estáticos por "guarde por 4 h".
+const PUBLIC = path.join(ROOT, 'public');
+const versioned = async (file) =>
+  (await readFile(path.join(PUBLIC, file), 'utf8')).replaceAll('="/app.css"', `="/v/${APP_VERSION}/app.css"`).replaceAll('="/js/', `="/v/${APP_VERSION}/js/`).replaceAll('__VERSAO__', APP_VERSION);
+const PAGE = await versioned('index.html');
+const WORKER = await versioned('sw.js');
+// "private" também impede o Cloudflare de guardar uma cópia e de mexer no cabeçalho.
+const FRESH = 'private, no-cache';
+
+app.get(['/', '/index.html'], (req, res) => res.set('Cache-Control', FRESH).type('html').send(PAGE));
+app.get('/sw.js', (req, res) => res.set('Cache-Control', FRESH).type('js').send(WORKER));
+
+const files = (cache) => express.static(PUBLIC, { index: false, setHeaders: (res) => res.setHeader('Cache-Control', cache) });
+const fresh = files(FRESH);
+const forever = files(process.env.NODE_ENV === 'production' ? 'public, max-age=31536000, immutable' : FRESH);
+// Pedido de outra versão recebe o arquivo atual, mas sem ninguém guardar ele no endereço errado.
+app.use('/v/:version', (req, res, next) => (req.params.version === APP_VERSION ? forever : fresh)(req, res, next));
+app.use(fresh);
 
 app.use((err, req, res, next) => {
   if (err.type === 'entity.too.large') {
