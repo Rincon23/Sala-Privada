@@ -6,7 +6,7 @@
 import { CABECA, Cena, PLANTAS, Projecao, SALA, TV, VAO, hexLinear, livre } from './cena.js';
 import { CLIMAS, misturar } from './climas.js';
 import { parDe, semente } from './azulejo.js';
-import { BOLA, COMODOS, PORTA, indiceDe } from './jogos/regras.js';
+import { BOLA, COMODOS, PORTA, indiceDe, jogosDe } from './jogos/regras.js';
 
 const PASSO = 3.1; // unidades por segundo
 export const EMOTES = ['❤️', '😂', '👏', '🔥', '😮', '💀'];
@@ -127,7 +127,7 @@ export class Sala {
     this.camada = raiz.querySelector('.sala-gente');
     this.tvEl = raiz.querySelector('.sala-tv');
     this.logo = raiz.querySelector('.descanso');
-    this.pecaEl = raiz.querySelector('.sala-peca');
+    this.pecas = [...raiz.querySelectorAll('.sala-peca')];
     this.portas = [...raiz.querySelectorAll('.sala-porta')];
     this.feixe = raiz.querySelector('.sala-feixe');
     this.telaoEl = raiz.querySelector('.telao');
@@ -303,8 +303,12 @@ export class Sala {
     por(this.tvEl, this.proj.tv());
     por(this.telaoEl, this.proj.tv());
     const planta = PLANTAS[this.comodo];
-    por(this.pecaEl, this.proj.caixa(planta.peca));
-    this.pecaEl.style.zIndex = Math.round((planta.peca.z + 5) * 100);
+    this.pecas.forEach((el, i) => {
+      const peca = planta.pecas[jogosDe(this.comodo)[i]];
+      if (!peca) return;
+      por(el, this.proj.caixa(peca));
+      el.style.zIndex = Math.round((peca.z + 5) * 100);
+    });
     this.portas.forEach((el, i) => {
       const lado = i ? 1 : -1;
       el.hidden = !this.vizinho(lado);
@@ -746,9 +750,16 @@ export class Sala {
     furar(this.tvEl, tv, TV.z);
     furar(this.telaoEl, tv, TV.z);
     furar(this.ctx.videoEl(), tv, TV.z);
-    const { peca } = PLANTAS[this.comodo];
-    furar(this.pecaEl.firstElementChild, this.proj.caixa(peca), peca.z);
-    this.raiz.classList.toggle('peca-coberta', peca.z < -4 && this.rola > 0.1 && !PLANTAS[this.comodo].tvFixa);
+    const planta = PLANTAS[this.comodo];
+    this.pecas.forEach((el, i) => {
+      const peca = planta.pecas[jogosDe(this.comodo)[i]];
+      if (!peca) return;
+      furar(el.firstElementChild, this.proj.caixa(peca), peca.z);
+      // O telão desce na frente do que está na parede do fundo.
+      const coberta = peca.z < -4 && peca.x0 < TV.x1 && peca.x1 > TV.x0 && this.rola > 0.1 && !planta.tvFixa;
+      el.classList.toggle('coberta', coberta);
+      this.raiz.classList.toggle(`coberta-${i}`, coberta);
+    });
   }
 
   // O facho de luz de quem está transmitindo até a tela.
@@ -799,14 +810,15 @@ export class Sala {
   }
 
   // Alguém ganhou um jogo: confete a partir da peça (ou, no gol, da rede).
-  comemorar(que) {
+  comemorar(que, jogo) {
     if (!this.visivel) return;
     if (que === 'gol') {
       const p = this.proj.tela(this.bola.x, 0.6, this.bola.z);
       this.gritar('GOOOL!');
       return this.festejar(p.x, p.y);
     }
-    const c = this.proj.caixa(PLANTAS[this.comodo].peca);
+    const { pecas } = PLANTAS[this.comodo];
+    const c = this.proj.caixa(pecas[jogo] || Object.values(pecas)[0]);
     this.festejar(c.left + c.width / 2, c.top + c.height / 2);
   }
 

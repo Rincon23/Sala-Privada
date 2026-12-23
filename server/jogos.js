@@ -1,29 +1,18 @@
-// Os jogos da casa, um por cômodo. O servidor é o juiz: guarda a palavra, o tabuleiro, o placar e a
+// Os jogos da casa. Aqui ficam Cinco letras, Quatro em linha, Invasores, Batucada e Golzinho; o Rabisco, o
+// STOP e o X-tudo têm arquivos próprios. O servidor é o juiz: guarda a palavra, o tabuleiro, o placar e a
 // batida, e manda o estado para quem está no cômodo. Todos funcionam com uma pessoa só e com até quatro
 // (ou mais) na mesma partida. Tudo fica na memória e some quando a casa esvazia
-// (menos os recordes do fliperama, que ficam no canal).
-import { ARENA, BOLA, CAMPO, INSTRUMENTOS, PASSOS, bolaEm, cair, golDe, linhaDe4, tabuleiroPara } from '../public/js/jogos/regras.js';
-import { DESENHOS_DO_PINGUIM } from './desenhos.js';
-import { CINCO, DESENHOS, RITMOS } from './palavras.js';
-
-export const semAcento = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-const sortear = (lista) => lista[Math.floor(Math.random() * lista.length)];
-const embaralhar = (lista) => {
-  const l = [...lista];
-  for (let i = l.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [l[i], l[j]] = [l[j], l[i]];
-  }
-  return l;
-};
-const entre = (v, a, b) => Math.max(a, Math.min(b, v));
-// O Pinguim que mora em cima da geladeira: completa as partidas quando falta gente.
-const PINGUIM = { id: 'pinguim', nome: 'Pinguim', cor: '#7fb7e6' };
-const inteiro = (v, a, b) => (Number.isInteger(v) && v >= a && v <= b ? v : null);
+// (menos os recordes do fliperama e do X-tudo, que ficam no canal).
+import { ARENA, BOLA, CAMPO, INSTRUMENTOS, PASSOS, bolaEm, cair, golDe, jogosDe, linhaDe4, tabuleiroPara } from '../public/js/jogos/regras.js';
+import { PINGUIM, embaralhar, entre, inteiro, semAcento } from './ajudas.js';
+import { CINCO, RITMOS } from './palavras.js';
+import { rabisco } from './rabisco.js';
+import { stop } from './stop.js';
+import { xtudo } from './xtudo.js';
 
 // mesa: o que cada jogo recebe da casa: { gente(), todos(msg, menosId), para(id, msg), estado(), agora() }.
 
-// ---------- quarto: cinco letras, todo mundo na mesma grade ----------
+// ---------- biblioteca: cinco letras, todo mundo na mesma grade ----------
 
 const TENTATIVAS = 6;
 
@@ -76,168 +65,7 @@ function cincoLetras(mesa) {
   };
 }
 
-// ---------- ateliê: a tela é de todos; valendo, um desenha e os outros adivinham ----------
-// Com uma pessoa só (ou se a galera preferir), quem desenha é o Pinguim, e todo mundo adivinha.
-
-const RODADA_MS = 80_000;
-const PONTOS_MAX = 24_000;
-
-function rabisco(mesa) {
-  let tracos = [];
-  let palavra = '';
-  let baralho = [];
-  let timer = null;
-  let lapis = null; // o Pinguim desenhando
-  let folhas = [];
-  let paradas = 0; // rodadas seguidas sem ninguém fazer nada
-  let e = { fase: 'livre', modo: 'gente', quem: null, nome: '', dica: '', ate: 0, pontos: {}, palpites: [], revelada: null, acertou: null };
-
-  const limpar = () => {
-    tracos = [];
-    mesa.todos({ ev: 'limpar' });
-  };
-  const livre = () => {
-    clearTimeout(timer);
-    clearInterval(lapis);
-    e = { ...e, fase: 'livre', quem: null, nome: '', dica: '', ate: 0, revelada: null, acertou: null };
-    mesa.estado();
-  };
-  const rodada = (vez) => {
-    clearTimeout(timer);
-    clearInterval(lapis);
-    const gente = mesa.gente();
-    // Todo mundo foi fazer outra coisa: a tela volta a ser livre.
-    if (!gente.length || paradas++ >= 3) return livre();
-    if (gente.length < 2) e.modo = 'pinguim';
-    const pinguim = e.modo === 'pinguim';
-    let folha = null;
-    let quem = PINGUIM;
-    if (pinguim) {
-      if (!folhas.length) folhas = embaralhar(DESENHOS_DO_PINGUIM);
-      folha = folhas.pop();
-      palavra = folha.palavra;
-    } else {
-      const antes = gente.findIndex((p) => p.id === e.quem);
-      const p = gente.find((o) => o.id === vez) || gente[(antes + 1) % gente.length];
-      quem = { id: p.id, nome: p.name };
-      if (!baralho.length) baralho = embaralhar(DESENHOS);
-      palavra = baralho.pop();
-    }
-    limpar();
-    e = { ...e, fase: 'valendo', quem: quem.id, nome: quem.nome, dica: palavra.replace(/[^\s-]/g, '_'), ate: mesa.agora() + RODADA_MS, palpites: [], revelada: null, acertou: null };
-    mesa.estado();
-    if (pinguim) desenharSozinho(folha);
-    else mesa.para(quem.id, { ev: 'palavra', palavra });
-    // Na metade do tempo aparece a primeira letra.
-    timer = setTimeout(() => {
-      e.dica = palavra[0] + e.dica.slice(1);
-      mesa.estado();
-      timer = setTimeout(() => acabou(null), RODADA_MS / 2);
-    }, RODADA_MS / 2);
-  };
-  // O Pinguim risca um pedacinho por vez e fica pensando entre um traço e outro; termina perto dos 50 s.
-  const desenharSozinho = (folha) => {
-    const total = folha.tracos.reduce((n, t) => n + t.pts.length / 2 + 6, 0);
-    const porVez = Math.max(1, Math.ceil(total / 190));
-    let [i, k, pausa] = [0, 0, 4];
-    lapis = setInterval(() => {
-      if (pausa-- > 0) return;
-      const t = folha.tracos[i];
-      if (!t) return clearInterval(lapis);
-      const pts = t.pts.slice(k * 2, (k + porVez) * 2);
-      const id = `p${i}`;
-      if (!k) tracos.push({ id, de: PINGUIM.id, cor: t.cor, larg: t.larg, pts: [...pts] });
-      else tracos.at(-1).pts.push(...pts);
-      mesa.todos({ ev: 'traco', id, de: PINGUIM.id, cor: t.cor, larg: t.larg, pts });
-      k += porVez;
-      if (k * 2 >= t.pts.length) [i, k, pausa] = [i + 1, 0, Math.ceil(6 / porVez)];
-    }, 250);
-  };
-  const acabou = (p) => {
-    clearTimeout(timer);
-    clearInterval(lapis);
-    e = { ...e, fase: 'fim', revelada: palavra, acertou: p ? p.name : null, ate: mesa.agora() + 5000 };
-    if (p) {
-      const somar = (id, nome, n) => (e.pontos[id] = { nome, n: (e.pontos[id]?.n || 0) + n });
-      somar(p.id, p.name, 2);
-      if (e.quem !== PINGUIM.id) somar(e.quem, e.nome, 1);
-    }
-    mesa.estado();
-    timer = setTimeout(() => rodada(), 5000);
-  };
-  const podeDesenhar = (p) => e.fase === 'livre' || (e.fase === 'valendo' && e.quem === p.id);
-
-  return {
-    estado: () => e,
-    completo: () => ({ tracos }),
-    entrou(p) {
-      if (e.fase === 'valendo' && e.quem === p.id) mesa.para(p.id, { ev: 'palavra', palavra });
-    },
-    saiu(p) {
-      delete e.pontos[p.id];
-      if (e.fase === 'livre') return;
-      if (mesa.gente().length < (e.modo === 'pinguim' ? 1 : 2)) return livre();
-      if (e.quem === p.id && e.fase === 'valendo') acabou(null);
-    },
-    fechar() {
-      clearTimeout(timer);
-      clearInterval(lapis);
-    },
-    acao(p, m) {
-      paradas = 0;
-      if (m.acao === 'traco' && podeDesenhar(p)) {
-        const pts = Array.isArray(m.pts) ? m.pts.slice(0, 240).map(Number) : [];
-        const cor = /^#[0-9a-f]{6}$/i.test(m.cor) ? m.cor : '#1b1b1f';
-        const larg = entre(Number(m.larg) || 6, 2, 60);
-        const id = String(m.id ?? '').slice(0, 24);
-        if (!id || pts.length < 2 || pts.length % 2 || pts.some((v) => !Number.isFinite(v))) return;
-        const limpos = pts.map((v) => Math.round(entre(v, -20, 1020)));
-        const atual = tracos.findLast((t) => t.id === id && t.de === p.id);
-        if (atual) atual.pts.push(...limpos);
-        else tracos.push({ id, de: p.id, cor, larg, pts: limpos });
-        let total = tracos.reduce((n, t) => n + t.pts.length, 0);
-        while (total > PONTOS_MAX && tracos.length > 1) total -= tracos.shift().pts.length;
-        return mesa.todos({ ev: 'traco', id, de: p.id, cor, larg, pts: limpos }, p.id);
-      }
-      if (m.acao === 'desfazer' && podeDesenhar(p)) {
-        const i = tracos.findLastIndex((t) => t.de === p.id);
-        if (i < 0) return;
-        const [t] = tracos.splice(i, 1);
-        return mesa.todos({ ev: 'desfazer', id: t.id, de: p.id });
-      }
-      if (m.acao === 'limpar' && podeDesenhar(p)) return limpar();
-      if (m.acao === 'comecar' && e.fase === 'livre') {
-        e.pontos = {};
-        e.modo = m.modo === 'pinguim' ? 'pinguim' : 'gente';
-        return rodada(p.id);
-      }
-      if (m.acao === 'parar' && e.fase !== 'livre') return livre();
-      if (m.acao === 'pular' && e.fase === 'valendo' && (e.quem === p.id || e.quem === PINGUIM.id)) return acabou(null);
-      if (m.acao === 'palpite' && e.fase === 'valendo' && e.quem !== p.id) {
-        const texto = String(m.texto ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
-        if (!texto) return;
-        if (semAcento(texto) === semAcento(palavra)) return acabou(p);
-        const perto = semAcento(texto).length > 3 && distancia(semAcento(texto), semAcento(palavra)) === 1;
-        e.palpites = [...e.palpites, { nome: p.name, cor: p.color, texto, perto }].slice(-6);
-        mesa.estado();
-      }
-    },
-  };
-}
-
-// Quantas letras separam duas palavras (para avisar "quase!").
-function distancia(a, b) {
-  if (Math.abs(a.length - b.length) > 1) return 9;
-  let linha = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const nova = [i];
-    for (let j = 1; j <= b.length; j++) nova[j] = Math.min(linha[j] + 1, nova[j - 1] + 1, linha[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    linha = nova;
-  }
-  return linha[b.length];
-}
-
-// ---------- cozinha: quatro em linha, de duas a quatro cores na mesma mesa (o Pinguim completa) ----------
+// ---------- quarto: quatro em linha, de duas a quatro cores na mesma mesa (o Pinguim completa) ----------
 
 const LUGARES = 4;
 const DEMORA_MS = 30_000;
@@ -747,51 +575,51 @@ function golzinho(mesa) {
   };
 }
 
-const JOGOS = { quarto: cincoLetras, atelie: rabisco, cozinha: quatroEmLinha, sala: invasores, estudio: batucada, quintal: golzinho };
+const JOGOS = { quatro: quatroEmLinha, stop, letras: cincoLetras, rabisco, xtudo, invasores, batucada, gol: golzinho };
 
 // ---------- as casas ----------
 
-// casa: { gente(canal, comodo), enviar(id, msg), recordes(canal), gravarRecordes(canal, lista) }
+// casa: { gente(canal, comodo), enviar(id, msg), recordes(canal, jogo), gravarRecordes(canal, jogo, lista) }
 export function criarJogos(casa) {
-  const abertos = new Map(); // "canal/comodo" -> jogo
+  const abertos = new Map(); // "canal/comodo/jogo" -> jogo
 
-  function jogoDe(canal, comodo) {
-    const chave = `${canal}/${comodo}`;
+  function mesaDe(canal, comodo, jogo) {
+    const chave = `${canal}/${comodo}/${jogo}`;
     let j = abertos.get(chave);
-    if (!j && JOGOS[comodo]) {
+    if (!j) {
       const todos = (msg, menos) => {
-        for (const p of casa.gente(canal, comodo)) if (p.id !== menos) casa.enviar(p.id, { type: 'jogo', comodo, ...msg });
+        for (const p of casa.gente(canal, comodo)) if (p.id !== menos) casa.enviar(p.id, { type: 'jogo', comodo, jogo, ...msg });
       };
-      const mesa = {
+      j = JOGOS[jogo]({
         gente: () => casa.gente(canal, comodo),
         todos,
-        para: (id, msg) => casa.enviar(id, { type: 'jogo', comodo, ...msg }),
+        para: (id, msg) => casa.enviar(id, { type: 'jogo', comodo, jogo, ...msg }),
         estado: () => todos({ estado: j.estado() }),
         agora: () => Date.now(),
-        recordes: () => casa.recordes(canal),
-        gravarRecordes: (lista) => casa.gravarRecordes(canal, lista),
-      };
-      j = JOGOS[comodo](mesa);
+        recordes: () => casa.recordes(canal, jogo),
+        gravarRecordes: (lista) => casa.gravarRecordes(canal, jogo, lista),
+      });
       abertos.set(chave, j);
     }
     return j;
   }
 
   return {
-    // Chegou no cômodo: recebe o jogo do jeito que está.
+    // Chegou no cômodo: recebe os jogos do jeito que estão.
     entrar(p) {
-      const j = p.comodo && jogoDe(p.voice, p.comodo);
-      if (!j) return;
-      casa.enviar(p.id, { type: 'jogo', comodo: p.comodo, estado: j.estado(), ...j.completo?.() });
-      j.entrou?.(p);
+      for (const jogo of jogosDe(p.comodo)) {
+        const j = mesaDe(p.voice, p.comodo, jogo);
+        casa.enviar(p.id, { type: 'jogo', comodo: p.comodo, jogo, estado: j.estado(), ...j.completo?.() });
+        j.entrou?.(p);
+      }
     },
     // Chamado depois que a pessoa já não conta mais como dentro do cômodo.
     sair(p, canal, comodo) {
-      abertos.get(`${canal}/${comodo}`)?.saiu?.(p);
+      for (const jogo of jogosDe(comodo)) abertos.get(`${canal}/${comodo}/${jogo}`)?.saiu?.(p);
     },
     acao(p, msg) {
-      if (!p.voice || !p.comodo || msg.comodo !== p.comodo) return;
-      jogoDe(p.voice, p.comodo)?.acao(p, msg);
+      if (!p.voice || !p.comodo || msg.comodo !== p.comodo || !jogosDe(p.comodo).includes(msg.jogo)) return;
+      mesaDe(p.voice, p.comodo, msg.jogo).acao(p, msg);
     },
     fechar(canal) {
       for (const [chave, j] of abertos) {

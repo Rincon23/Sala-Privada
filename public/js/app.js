@@ -7,7 +7,7 @@ import { Fachada } from './fachada.js';
 import { icon } from './icons.js';
 import { Jogos } from './jogos/casa.js';
 import { limpo } from './jogos/comum.js';
-import { COMODOS, ENTRADA, comodoDe, indiceDe } from './jogos/regras.js';
+import { COMODOS, ENTRADA, JOGOS, comodoDe, indiceDe, jogosDe } from './jogos/regras.js';
 import { MusicPlayer, playlistVideos } from './music.js';
 import { avisoDoNavegador, navegador } from './navegador.js';
 import { RtcApi, SfuConnection } from './rtc.js';
@@ -2566,9 +2566,9 @@ function criarSala() {
     aoMover: () => settings.distancia && applyVolumes(),
   });
   jogos = new Jogos({
-    peca: $('#sala-peca'),
+    pecas: $$('.sala-peca'),
     painel: $('#jogo'),
-    botao: $('#btn-jogar'),
+    botoes: $('#sala-jogar'),
     app: {
       send,
       eu: () => state.participants.get(state.me?.id),
@@ -2576,7 +2576,7 @@ function criarSala() {
       agora: serverNow,
       audio: somDosJogos,
       aviso: toast,
-      festejar: (que) => sala.comemorar(que),
+      festejar: (que, jogo) => sala.comemorar(que, jogo),
       volume(v) {
         if (v === undefined) return settings.jogosVol;
         settings.jogosVol = v;
@@ -2697,7 +2697,7 @@ function renderMapa() {
     const live = la.some((p) => screenCountOf(p.id));
     const quem = la.map((p) => (p.id === state.me.id ? 'você' : p.name)).join(', ');
     const pontos = la.slice(0, 5).map((p) => `<i data-speaker="${p.id}" style="--c:${limpo(p.color)}"></i>`).join('');
-    return `<button type="button" data-comodo="${c.id}" class="${la.length ? 'acesa' : ''}" aria-current="${c.id === state.comodo}" title="${c.nome}: ${limpo(quem) || 'vazio'}. Tem ${c.jogo}">${icon(c.icone)}<span>${c.nome}</span><em>${pontos}${la.length > 5 ? `+${la.length - 5}` : ''}</em>${live ? '<b class="live-dot"></b>' : ''}</button>`;
+    return `<button type="button" data-comodo="${c.id}" class="${la.length ? 'acesa' : ''}" aria-current="${c.id === state.comodo}" title="${c.nome}: ${limpo(quem) || 'vazio'}. Tem ${jogosDe(c.id).map((j) => JOGOS[j]).join(' e ')}">${icon(c.icone)}<span>${c.nome}</span><em>${pontos}${la.length > 5 ? `+${la.length - 5}` : ''}</em>${live ? '<b class="live-dot"></b>' : ''}</button>`;
   }).join('');
   const mapa = $('#casa-mapa');
   if (mapa.dataset.html !== html) {
@@ -2705,6 +2705,12 @@ function renderMapa() {
     mapa.dataset.html = html;
     mapa.innerHTML = html;
     if (foco) $(`[data-comodo="${foco}"]`, mapa)?.focus();
+  }
+  // Onde o mapa não cabe inteiro, o cômodo atual fica à vista.
+  if (mapa.dataset.em !== state.comodo) {
+    mapa.dataset.em = state.comodo || '';
+    const b = $('[aria-current="true"]', mapa);
+    if (b) mapa.scrollLeft = b.offsetLeft - (mapa.clientWidth - b.offsetWidth) / 2;
   }
   $$('.sala-porta').forEach((el, i) => {
     const c = COMODOS[indiceDe(state.comodo) + (i ? 1 : -1)];
@@ -3778,7 +3784,7 @@ function renderView() {
   if (!state.voice && state.tab === 'chat') setTab('people');
 }
 
-// A casa na lista: seis janelinhas, uma por cômodo, com a cor de quem está em cada um.
+// A casa na lista: sete janelinhas, uma por cômodo, com a cor de quem está em cada um.
 function casinhaEl(members) {
   const span = document.createElement('span');
   span.className = 'casinha';

@@ -411,6 +411,12 @@ void main(){
       esp=.09; lustro=90.;
     }
     else if (uParede == 5) { alb = P.y < .72 ? azulejo(q, float(uSemente)) : vC*(.82+.25*ruido(q*5.)); esp = P.y < .72 ? .07 : 0.; lustro=70.; }
+    else if (uParede == 6) { // boiserie: molduras em cima, lambri escuro embaixo
+      if (P.y < 1.0) { float r = min(fract(q.x/.24),1.-fract(q.x/.24)); alb = vec3(.30,.165,.09)*mix(.4,1.,suave(0.,.07,r))*(.85+.25*ruido(vec2(q.x*34.,q.y*2.5))); esp=.05; lustro=30.; }
+      else if (P.y < 1.07) alb = vec3(.36,.20,.11);
+      else { vec2 c = vec2(abs(fract(q.x/1.36)-.5)*1.36, abs(q.y-2.58)); float d = max(c.x-.54, c.y-1.24);
+        alb = vC*(.94+.08*ruido(q*6.))*(1.+.45*suave(.022,.008,abs(d)))*(1.-.35*suave(.03,.012,abs(d-.035))); }
+    }
     else if (uParede == 0 && P.y < 1.08) { alb = azulejo(q, float(uSemente)); esp=.09; lustro=90.; }
     else if (uParede == 0 && P.y < 1.13) alb = vec3(.20,.085,.04);
     else alb = vC*(.95+.08*ruido(q*7.));

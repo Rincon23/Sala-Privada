@@ -1,4 +1,4 @@
-// Cozinha: quatro em linha em cima da mesa. Cabem até quatro cores na mesma partida (o tabuleiro
+// Quarto: quatro em linha em cima da mesinha. Cabem até quatro cores na mesma partida (o tabuleiro
 // cresce) e o Pinguim da geladeira completa quando falta gente.
 import { bip, el, limpo } from './comum.js';
 import { FICHAS } from './regras.js';

@@ -26,3 +26,12 @@ export function bip(som, de, dura, { ate = de, tipo = 'square', vol = 0.06, atra
   o.start(t);
   o.stop(t + dura + 0.02);
 }
+
+// O pódio do fim: os três primeiros nos degraus e o resto em lista. lista: [{ nome, cor, n }].
+export function podio(lista) {
+  const ordem = [...lista].sort((a, b) => b.n - a.n);
+  const lugar = (p) => ordem.findIndex((o) => o.n === p.n) + 1; // empate divide o degrau
+  const degraus = [ordem[1], ordem[0], ordem[2]].filter(Boolean).map((p) => `<div class="degrau d${lugar(p)}" style="--c:${limpo(p.cor)}"><span>${limpo(p.nome)}</span><b>${numero(p.n)}</b><i>${lugar(p)}</i></div>`);
+  const resto = ordem.slice(3).map((p) => `<li>${lugar(p)}. ${limpo(p.nome)} <b>${numero(p.n)}</b></li>`);
+  return `<div class="podio">${degraus.join('')}</div>${resto.length ? `<ul class="podio-resto">${resto.join('')}</ul>` : ''}`;
+}

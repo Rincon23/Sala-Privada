@@ -24,6 +24,8 @@ const SHELL = [
   '/v/__VERSAO__/js/jogos/quatro.js',
   '/v/__VERSAO__/js/jogos/rabisco.js',
   '/v/__VERSAO__/js/jogos/regras.js',
+  '/v/__VERSAO__/js/jogos/stop.js',
+  '/v/__VERSAO__/js/jogos/xtudo.js',
   '/v/__VERSAO__/js/malha.js',
   '/v/__VERSAO__/js/music.js',
   '/v/__VERSAO__/js/navegador.js',

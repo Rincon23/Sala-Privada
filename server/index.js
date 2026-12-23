@@ -314,12 +314,19 @@ function broadcastLugar(lugar, msg, exceptId) {
 
 const jogos = criarJogos({
   gente: (canal, comodo) => genteEm(`${canal}/${comodo}`),
-  enviar: (id, msg) => send(participants.get(id)?.ws, msg),
-  recordes: (canal) => channels.get(canal)?.recordes || [],
-  gravarRecordes(canal, lista) {
+  // Quem está com o app antigo aberto não conhece os jogos novos: só recebe depois de atualizar.
+  enviar(id, msg) {
+    const p = participants.get(id);
+    if (p?.appNovo) send(p.ws, msg);
+  },
+  recordes(canal, jogo) {
+    const c = channels.get(canal);
+    return c?.recordesDe?.[jogo] || (jogo === 'invasores' && c?.recordes) || [];
+  },
+  gravarRecordes(canal, jogo, lista) {
     const c = channels.get(canal);
     if (!c) return;
-    c.recordes = lista;
+    c.recordesDe = { ...c.recordesDe, [jogo]: lista };
     saveChannels();
   },
 });
@@ -398,6 +405,7 @@ function handleJoin(ws, msg) {
   p.device = ws.device?.replace('Chrome/Brave', browser);
   p.micOn = !!msg.micOn && !user.muted;
   p.deafened = !!msg.deafened;
+  p.appNovo = msg.version === APP_VERSION;
   ws.pid = p.id;
 
   const you = { ...publicUser(user), userId: user.id, id: p.id, token: p.token, author: authorKey(p) };

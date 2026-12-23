@@ -1,0 +1,25 @@
+// O que o Pinguim sabe responder no STOP, quando alguém joga sozinho. Um texto por tema; a letra sai da
+// primeira de cada resposta.
+import { comecaCom } from '../public/js/jogos/regras.js';
+
+export const LETRAS_STOP = [...'ABCDEFGIJLMNOPRSTV'];
+
+const BANCO = {
+  nome: 'Ana, André, Beatriz, Bruno, Carla, Caio, Daniela, Diego, Eduarda, Emerson, Fernanda, Felipe, Gabriela, Gustavo, Isabela, Igor, Juliana, João, Larissa, Lucas, Mariana, Marcelo, Natália, Nicolas, Olívia, Otávio, Patrícia, Pedro, Rafaela, Rodrigo, Sabrina, Samuel, Tatiane, Thiago, Vanessa, Vitor',
+  animal: 'abelha, arara, baleia, burro, capivara, coruja, dromedário, dinossauro, elefante, ema, foca, formiga, girafa, gambá, iguana, jacaré, javali, leão, lontra, macaco, morcego, naja, onça, ovelha, pinguim, papagaio, rato, raposa, sapo, siri, tatu, tucano, vaca, veado',
+  comida: 'arroz, açaí, bolo, brigadeiro, coxinha, café, doce de leite, dadinho de tapioca, empada, esfirra, feijoada, farofa, guaraná, geleia, iogurte, inhame, jiló, jambalaia, lasanha, leite, macarrão, moqueca, nhoque, nuggets, omelete, ovo frito, pizza, pastel, rabanada, risoto, sorvete, sushi, tapioca, torta, vatapá, vinagrete',
+  fruta: 'abacaxi, acerola, banana, bergamota, caju, cereja, damasco, embaúba, figo, framboesa, goiaba, graviola, ingá, jaca, jabuticaba, laranja, limão, manga, morango, nectarina, nêspera, oiti, pera, pitanga, romã, siriguela, tangerina, tamarindo, uva, umbu',
+  cor: 'amarelo, azul, branco, bege, cinza, ciano, dourado, esmeralda, escarlate, fúcsia, ferrugem, grená, gelo, índigo, jade, lilás, laranja, marrom, magenta, negro, nude, ocre, oliva, preto, prata, roxo, rosa, salmão, turquesa, terracota, verde, vermelho, violeta',
+  lugar: 'Argentina, Aracaju, Bahia, Belém, Curitiba, Chile, Dinamarca, Diadema, Espanha, Egito, Fortaleza, França, Goiânia, Grécia, Itália, Ilhéus, Japão, Joinville, Londrina, Lisboa, Manaus, México, Natal, Noruega, Olinda, Osasco, Portugal, Pernambuco, Recife, Rússia, Salvador, Suécia, Tocantins, Turquia, Vitória, Venezuela',
+  objeto: 'agulha, abajur, balde, borracha, cadeira, caneta, dado, dominó, escada, espelho, faca, fone, garrafa, garfo, ioiô, isqueiro, jarra, janela, lápis, lanterna, mesa, mochila, navalha, notebook, óculos, panela, pente, régua, relógio, sofá, sacola, tesoura, toalha, vassoura, vela',
+  profissao: 'advogado, ator, bombeiro, barbeiro, cozinheiro, carteiro, dentista, designer, enfermeiro, eletricista, fotógrafo, farmacêutico, garçom, goleiro, ilustrador, influenciador, jornalista, juiz, locutor, lixeiro, médico, motorista, nutricionista, notário, ourives, operador de caixa, padeiro, professor, recepcionista, repórter, soldador, segurança, taxista, tradutor, veterinário, vendedor',
+  filme: 'Avatar, Aladdin, Barbie, Batman, Coco, Carros, Divertida Mente, Dark, Encanto, Elite, Frozen, Friends, Gladiador, Grey’s Anatomy, Interestelar, It, Jurassic Park, Jumanji, Lost, Lilo e Stitch, Matrix, Moana, Narcos, Naruto, O Auto da Compadecida, Os Incríveis, Procurando Nemo, Pantera Negra, Rocky, Ratatouille, Shrek, Stranger Things, Titanic, Toy Story, Vikings, Viva',
+  jogo: 'Among Us, Age of Empires, Bomberman, Banco Imobiliário, Counter-Strike, Cuphead, Dota, Dominó, Elden Ring, Fortnite, FIFA, GTA, God of War, It Takes Two, Injustice, Just Dance, Jogo da velha, League of Legends, Limbo, Minecraft, Mario Kart, Need for Speed, Ninja Gaiden, Overcooked, Outlast, Pac-Man, Pokémon, Roblox, Rocket League, Sonic, Street Fighter, Tetris, Terraria, Valorant',
+  musica: 'Anitta, Alok, Beyoncé, Belo, Coldplay, Caetano Veloso, Djavan, Drake, Ed Sheeran, Emicida, Foo Fighters, Falamansa, Gilberto Gil, Guns N’ Roses, Iza, Iron Maiden, Jorge Ben Jor, Jão, Ludmilla, Legião Urbana, Marília Mendonça, Metallica, Nirvana, Natiruts, O Rappa, Os Paralamas do Sucesso, Pitty, Péricles, Raça Negra, Rihanna, Shakira, Skank, Titãs, Tim Maia, Vanessa da Mata, Vitor Kley',
+  marca: 'Adidas, Apple, Brahma, Bic, Coca-Cola, Colgate, Dell, Dove, Electrolux, Elma Chips, Ford, Fanta, Google, Garoto, Intel, Itaú, Jeep, Johnson, Lacta, Lego, Mercedes, McDonald’s, Nike, Nestlé, Omo, Olympikus, Pepsi, Puma, Renault, Rolex, Samsung, Sadia, Toyota, Tramontina, Volvo, Vans',
+  corpo: 'axila, abdômen, braço, barriga, cabeça, cotovelo, dedo, dente, esôfago, estômago, fígado, face, garganta, gengiva, intestino, íris, joelho, língua, lábio, mão, músculo, nariz, nuca, olho, orelha, pé, perna, rosto, rim, sobrancelha, sangue, testa, tornozelo, veia, ventre',
+  sogra: 'amada, atrevida, brava, bondosa, curiosa, chata, divertida, dramática, engraçada, elegante, fofoqueira, forte, gentil, geniosa, incrível, insistente, jovem, justa, legal, linda, maravilhosa, mandona, nervosa, notável, orgulhosa, organizada, paciente, perfeita, risonha, rabugenta, simpática, sincera, teimosa, tagarela, vaidosa, valente',
+};
+
+const separado = Object.fromEntries(Object.entries(BANCO).map(([tema, texto]) => [tema, texto.split(', ')]));
+export const respostasDoPinguim = (tema, letra) => (separado[tema] || []).filter((x) => comecaCom(x, letra));

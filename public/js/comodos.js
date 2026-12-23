@@ -154,6 +154,17 @@ function livros(m, rnd, [x, y, z], n, emPe = true) {
   }
 }
 
+// Uma fileira de livros em pé, com a lombada virada para a frente do cômodo.
+function lombadas(m, rnd, [x, y, z], largura, alto = 0.3, fundo = 0.09) {
+  const cores = ['#7a2f2a', '#2f5d8a', '#c79a3e', '#e9e0cf', '#2f6b4a', '#23303d', '#8a5aa8', '#a8492f', '#d9cdb8'];
+  for (let k = x; k < x + largura - 0.03; ) {
+    const [w, h] = [0.018 + rnd() * 0.02, alto * (0.72 + rnd() * 0.26)];
+    if (rnd() < 0.07) k += 0.09; // um vão, de vez em quando
+    else m.caixa([k + w, y + h / 2, z], [w, h / 2, fundo], 0.004, cores[Math.floor(rnd() * cores.length)], solto);
+    k += w * 2 + 0.006;
+  }
+}
+
 function vitrola(m, x, z) {
   m.caixa([x, 0.82, z], [0.36, 0.06, 0.27], 0.015, '#c98d4e', solto);
   m.cilindro([x - 0.06, 0.88, z], 0.225, 0.018, '#0c0c0e', { mat: MAT.vinil, seg: 40, ...solto });
@@ -253,7 +264,7 @@ function sala(m) {
   livros(m, rnd, [-4.98, 0, 2.98], 4, false);
 }
 
-// Cama desfeita, luzinhas, telescópio na janela e a escrivaninha embaixo do letreiro de palavras.
+// Cama desfeita, luzinhas, telescópio na janela e a mesinha do quatro em linha no tapete.
 function quarto(m) {
   const rnd = sorteio(41);
   m.caixa([0.5, 0.012, 1.35], [2.3, 0.014, 1.55], 0.01, '#7f8fd0', { mat: MAT.tapete, ...solto });
@@ -315,6 +326,25 @@ function quarto(m) {
   for (let k = 0; k < 14; k++) m.folha([-5.2, 1.4, 1.75], k * 2.4, 0.28 + rnd() * 0.2, 0.03, 0.4 + rnd() * 0.3, k % 2 ? '#4d9a4b' : '#79bd62', 0.7);
   m.esfera([-5.2, 1.36, 0.2], 0.12, '#f0efe9', { seg: 16, ...solto });
 
+  // ---- prateleira em cima da escrivaninha ----
+  m.caixa([4.15, 1.72, -4.34], [0.98, 0.022, 0.15], 0.008, madeira, solto);
+  lombadas(m, rnd, [3.24, 1.742, -4.36], 0.72, 0.3);
+  m.torno([4.3, 1.742, -4.34], [[0, 0], [0.09, 0], [0.09, 0.03], [0.025, 0.05], [0.025, 0.11], [0.1, 0.2], [0.115, 0.31], [0.1, 0.31], [0, 0.22]], '#e6b84a', { seg: 20, ...solto });
+  m.caixa([4.62, 1.83, -4.34], [0.07, 0.085, 0.06], 0.015, '#8fb7d6', solto); // o robozinho
+  m.caixa([4.62, 1.97, -4.34], [0.055, 0.045, 0.05], 0.015, '#8fb7d6', solto);
+  for (const q of [-1, 1]) m.esfera([4.62 + q * 0.022, 1.975, -4.288], 0.013, '#ffd24a', { mat: MAT.lampadinha, seg: 8, ...solto });
+  vaso(m, [4.93, 1.742, -4.34], 0.075, 0.12, '#b9562f');
+  for (let k = 0; k < 9; k++) m.folha([4.93, 1.85, -4.34], k * 2.4, 0.13 + rnd() * 0.09, 0.028, 0.06, k % 2 ? '#4d9a4b' : '#7cc05f', 1.4);
+  quadro(m, 3.72, 2.78, 0.42, 0.55, 19);
+  quadro(m, 4.72, 2.72, 0.42, 0.42, 27);
+
+  // ---- a mesinha com o quatro em linha, em pé, de frente para a casa ----
+  mesa(m, 1.2, 0.62, 0.98, 0.5, 0.42, '#c58a57', '#8a5f35');
+  m.caixa([1.2, 0.435, 0.62], [0.88, 0.016, 0.13], 0.008, '#1f3f86', solto);
+  m.caixa([1.2, 1.1, 0.6], [0.75, 0.64, 0.04], 0.025, '#2a55b8');
+  for (const q of [-1, 1]) m.caixa([1.2 + q * 0.775, 0.78, 0.6], [0.036, 0.34, 0.1], 0.015, '#1f3f86', solto);
+  for (const [x, z, cor] of [[0.42, 0.98, '#ffc04a'], [0.56, 1.02, '#ffc04a'], [1.96, 0.96, '#ff6b5e'], [1.82, 1.03, '#ff6b5e']]) m.cilindro([x, 0.42, z], 0.075, 0.024, cor, { seg: 18, ...solto });
+
   // ---- pufes, quadros e luzinhas ----
   pufe(m, -1.75, 1.2, '#f08a5a');
   pufe(m, 2.75, 1.5, '#57b0a0');
@@ -325,6 +355,86 @@ function quarto(m) {
   varal(m, [-3.3, 3.75, -4.3], [0, 3.85, -4.3], 12, 0.35);
   varal(m, [0, 3.85, -4.3], [3.2, 3.75, -4.3], 12, 0.35);
   luminariaDePe(m, -4.95, 3.6);
+}
+
+// Lousa no fundo, paredes de livros, a mesa de estudo no meio e um sofá de frente para a lareira.
+function biblioteca(m) {
+  const rnd = sorteio(53);
+  const nogueira = '#5e3a24';
+  m.caixa([-0.9, 0.012, 0.75], [2.35, 0.014, 1.75], 0.01, '#7d2a2a', { mat: MAT.tapete, ...solto });
+
+  // ---- a lousa ----
+  m.caixa([0, 2.38, -4.45], [2.27, 1.12, 0.045], 0.02, '#8a5a34', solto);
+  m.caixa([0, 2.38, -4.415], [2.17, 1.02, 0.02], 0.004, '#23453a', solto);
+  m.caixa([0, 1.24, -4.33], [2.2, 0.022, 0.1], 0.01, '#8a5a34', solto);
+  for (const [x, cor] of [[-1.7, '#ffffff'], [-1.55, '#ffd76a'], [-1.38, '#ff9fb0'], [1.5, '#ffffff']]) m.caixa([x, 1.272, -4.29], [0.05, 0.011, 0.011], 0.008, cor, solto);
+  m.caixa([1.15, 1.285, -4.3], [0.12, 0.024, 0.045], 0.01, '#c9b79c', solto);
+
+  // ---- estante baixa embaixo da lousa ----
+  m.caixa([0, 0.56, -4.36], [2.42, 0.54, 0.06], 0.01, '#3a2416');
+  m.caixa([0, 1.09, -4.2], [2.48, 0.028, 0.24], 0.012, nogueira);
+  m.caixa([0, 0.05, -4.2], [2.45, 0.05, 0.22], 0.01, nogueira);
+  m.caixa([0, 0.57, -4.2], [2.42, 0.02, 0.21], 0.006, nogueira, solto);
+  for (let k = 0; k < 5; k++) m.caixa([-2.42 + k * 1.21, 0.57, -4.2], [0.026, 0.5, 0.22], 0.006, nogueira, solto);
+  for (let k = 0; k < 4; k++) for (const y of [0.1, 0.59]) lombadas(m, rnd, [-2.38 + k * 1.21, y, -4.17], 1.13, 0.42, 0.13);
+
+  // ---- estante alta na parede da esquerda, com a escada ----
+  m.caixa([-5.38, 1.45, 1.75], [0.08, 1.45, 1.98], 0.01, '#3a2416');
+  for (let k = 0; k < 6; k++) m.caixa([-5.2, 0.05 + k * 0.56, 1.75], [0.24, 0.03, 2.0], 0.008, nogueira, k ? solto : {});
+  for (let k = 0; k < 4; k++) m.caixa([-5.2, 1.45, -0.23 + k * 1.32], [0.24, 1.45, 0.03], 0.008, nogueira, k % 3 ? solto : {});
+  for (let k = 0; k < 5; k++) for (let c = 0; c < 3; c++) livros(m, rnd, [-5.1, 0.08 + k * 0.56, -0.14 + c * 1.32], 17 + Math.floor(rnd() * 4));
+  for (const q of [-1, 1]) m.caixa([-4.66, 1.3, 0.62 + q * 0.2], [0.028, 1.42, 0.03], 0.008, '#c99a63', { rz: 0.2, ...solto });
+  for (let k = 0; k < 7; k++) m.caixa([-4.42 - k * 0.075, 0.25 + k * 0.37, 0.62], [0.05, 0.016, 0.2], 0.006, '#c99a63', solto);
+
+  // ---- mesa de estudo ----
+  mesa(m, -0.9, 0.62, 1.25, 0.68, 0.76, '#8a5636', nogueira);
+  m.torno([-1.85, 0.76, 0.3], [[0, 0], [0.13, 0], [0.12, 0.03], [0.02, 0.05], [0.02, 0.33], [0, 0.33]], '#c79a3e', { seg: 20, ...solto });
+  m.caixa([-1.85, 1.13, 0.34], [0.2, 0.055, 0.09], 0.05, '#1f7a4d', solto);
+  m.caixa([-1.85, 1.082, 0.35], [0.17, 0.008, 0.065], 0.004, '#fff0c8', { mat: MAT.lampadinha, ...solto });
+  for (const q of [-1, 1]) m.caixa([-0.95 + q * 0.15, 0.785, 0.78], [0.15, 0.014, 0.2], 0.008, '#f7f1e2', { rz: q * -0.09, ...solto }); // o livro aberto
+  livros(m, rnd, [-0.15, 0.76, 0.42], 3, false);
+  m.torno([-0.42, 0.76, 0.95], [[0, 0], [0.055, 0], [0.062, 0.11], [0.05, 0.11], [0, 0.08]], '#e5662f', { seg: 16, ...solto });
+  for (const [x, z] of [[-1.5, -0.42], [-0.3, -0.42], [-1.5, 1.68], [-0.3, 1.68]]) {
+    m.caixa([x, 0.46, z], [0.24, 0.045, 0.23], 0.035, '#a33c32');
+    const fundo = z < 0 ? -1 : 1;
+    m.caixa([x, 0.82, z + fundo * 0.23], [0.22, 0.05, 0.022], 0.02, nogueira, solto);
+    for (const a of [-1, 1]) {
+      m.caixa([x + a * 0.2, 0.44, z + fundo * 0.22], [0.022, 0.43, 0.022], 0.008, nogueira, solto);
+      m.caixa([x + a * 0.2, 0.21, z - fundo * 0.19], [0.022, 0.21, 0.022], 0.008, nogueira, solto);
+    }
+  }
+
+  // ---- lareira na parede da direita e o sofá de frente para ela ----
+  const pedra = '#b9ab98';
+  for (const q of [-1, 1]) m.caixa([5.2, 0.62, 1.55 + q * 0.72], [0.27, 0.62, 0.2], 0.02, pedra);
+  m.caixa([5.2, 1.13, 1.55], [0.27, 0.13, 0.9], 0.02, pedra);
+  m.caixa([5.14, 1.29, 1.55], [0.36, 0.035, 1.05], 0.015, nogueira);
+  m.caixa([5.24, 2.7, 1.55], [0.22, 1.4, 0.62], 0.02, '#a8492f', solto);
+  m.placa([5.42, 0, 1.03], [5.42, 0, 2.07], [5.42, 1.0, 2.07], [5.42, 1.0, 1.03], [-1, 0, 0], '#1a0c07', MAT.liso);
+  m.placa([4.98, 0.03, 1.05], [4.98, 0.03, 2.05], [5.42, 0.03, 2.05], [5.42, 0.03, 1.05], [0, 1, 0], '#ff6a1f', MAT.lampadinha);
+  for (const [z, ry] of [[1.42, 0.25], [1.68, -0.3], [1.55, 0.05]]) m.cilindro([5.2, z === 1.55 ? 0.2 : 0.1, z - 0.3], 0.06, 0.62, '#4a2a18', { rx: Math.PI / 2, ry, seg: 10, ...solto });
+  for (const [z, h] of [[1.38, 0.34], [1.55, 0.46], [1.73, 0.3]]) m.torno([5.2, 0.14, z], [[0, 0], [0.09, 0.06], [0.07, h * 0.5], [0, h]], '#ffb23d', { mat: MAT.lampadinha, seg: 10, ...solto });
+  m.torno([5.12, 1.325, 0.8], [[0, 0], [0.1, 0], [0.03, 0.05], [0.025, 0.24], [0.05, 0.27], [0, 0.27]], '#c79a3e', { seg: 16, ...solto });
+  m.caixa([5.14, 1.52, 1.62], [0.06, 0.19, 0.16], 0.05, nogueira, solto); // o relógio
+  m.cilindro([5.075, 1.54, 1.62], 0.1, 0.02, '#f7f1e2', { rz: Math.PI / 2, seg: 20, ...solto });
+  sofa(m, 3.02, 1.55, 2, '#2c5a78', '#234a63');
+  m.caixa([2.76, 0.74, 1.0], [0.09, 0.2, 0.22], 0.08, '#e2a52b', { ry: 0.2, rz: 0.35, ...solto });
+  pufe(m, 4.05, 3.35, '#a33c32');
+
+  // ---- globo no pedestal, embaixo do letreiro de palavras ----
+  m.caixa([4.2, 0.42, -4.1], [0.98, 0.4, 0.3], 0.02, nogueira);
+  for (const x of [3.73, 4.67]) m.caixa([x, 0.42, -3.79], [0.42, 0.31, 0.008], 0.004, '#7a4c30', solto);
+  m.torno([3.72, 0.82, -4.1], [[0, 0], [0.12, 0], [0.11, 0.025], [0.02, 0.05], [0, 0.07]], '#c79a3e', { seg: 18, ...solto });
+  m.esfera([3.72, 1.03, -4.1], 0.165, '#3f86c4', { seg: 24, ...solto });
+  for (const [a, b, r] of [[0.4, 0.05, 0.07], [-0.5, 0.02, 0.055], [0.1, -0.08, 0.05]]) m.esfera([3.72 + Math.sin(a) * 0.125, 1.03 + b, -4.1 + Math.cos(a) * 0.125], r, '#6fae57', { seg: 10, ...solto });
+  livros(m, rnd, [4.3, 0.82, -4.1], 3, false);
+  abajur(m, [4.88, 0.82, -4.14], '#1f7a4d');
+
+  // ---- cantos ----
+  costela(m, rnd, -4.95, -4.0, 13);
+  m.caixa([-3.3, 0.32, -3.98], [0.42, 0.32, 0.36], 0.02, '#7a4c30'); // o baú
+  for (const y of [0.18, 0.5]) m.caixa([-3.3, y, -3.615], [0.43, 0.022, 0.012], 0.004, '#c79a3e', solto);
+  luminariaDePe(m, 1.95, 3.5);
 }
 
 // Tijolinho branco, chão respingado, o cavalete no meio e potes de tinta por todo lado.
@@ -396,7 +506,7 @@ function atelie(m) {
   pendente(m, 2.4, 3.25, 2.5, '#2f6b58');
 }
 
-// Ladrilho no chão, geladeira vermelha com o pinguim em cima, bolo no forno e o jogo na mesa.
+// Ladrilho no chão, geladeira vermelha com o pinguim em cima, bolo no forno e o x-tudo na mesa.
 function cozinha(m) {
   const rnd = sorteio(89);
   // ---- geladeira ----
@@ -458,12 +568,14 @@ function cozinha(m) {
     for (let k = 0; k < 9; k++) m.folha([x, 1.25, -4.42], k * 2.4 + x, 0.1 + rnd() * 0.08, 0.025, 0.03, k % 2 ? '#4d9a4b' : '#7cc05f', 1.6);
   }
 
-  // ---- a mesa do jogo: quatro em linha em pé, de frente para a casa ----
+  // ---- a mesa do x-tudo: a tábua, os molhos e o cesto de pão ----
   mesa(m, 0, 0.5, 1.55, 0.85, 0.78, '#c58a57', '#8a5f35');
-  m.caixa([0, 0.795, 0.22], [1.2, 0.02, 0.16], 0.01, '#1f3f86', solto);
-  m.caixa([0, 1.68, 0.2], [1.04, 0.88, 0.05], 0.03, '#2a55b8');
-  for (const s of [-1, 1]) m.caixa([s * 1.07, 1.24, 0.2], [0.05, 0.46, 0.13], 0.02, '#1f3f86', solto);
-  for (const [x, z, cor] of [[-1.25, 0.95, '#ffc04a'], [-1.12, 1.06, '#ffc04a'], [1.2, 0.98, '#ff6b5e'], [1.1, 1.1, '#ff6b5e']]) m.cilindro([x, 0.78, z], 0.1, 0.03, cor, { seg: 20, ...solto });
+  m.caixa([0, 0.8, 0.42], [0.86, 0.022, 0.42], 0.02, '#8a5a30', solto);
+  m.torno([0, 0.82, 0.36], [[0, 0], [0.42, 0], [0.62, 0.03], [0.6, 0.045], [0.4, 0.02], [0, 0.02]], '#f4f0e6', { seg: 36, ...solto });
+  for (const [x, z, cor] of [[-1.18, 0.35, '#d8392f'], [-1.0, 0.24, '#f2b632'], [-1.24, 0.12, '#f4efe2']]) m.torno([x, 0.78, z], [[0, 0], [0.075, 0], [0.08, 0.2], [0.03, 0.27], [0.012, 0.36], [0, 0.36]], cor, { seg: 18, ...solto });
+  m.torno([1.12, 0.78, 0.3], [[0, 0], [0.2, 0], [0.28, 0.13], [0.26, 0.14], [0.18, 0.04], [0, 0.04]], '#b98146', { seg: 24, ...solto });
+  for (const [x, z] of [[1.03, 0.33], [1.2, 0.36], [1.13, 0.2]]) m.esfera([x, 0.92, z], 0.095, '#dd9442', { achatar: 0.72, seg: 16, ...solto });
+  for (const q of [-1, 1]) m.caixa([-0.98 + q * 0.03, 0.79, 0.92], [0.012, 0.006, 0.15], 0.004, '#d5d9df', { ry: q * 0.1, ...solto });
   for (const [x, z, cor] of [[-2.15, 0.5, '#e2a52b'], [2.15, 0.5, '#d8593b'], [-0.9, 1.95, '#3f7f72'], [0.9, 1.95, '#3f7f72']]) banqueta(m, x, z, 0.52, cor);
 
   // ---- carrinho de café, planta e pendentes ----
@@ -648,7 +760,7 @@ const JANELA_D = [4.25, 2.32, 0.75, 1.17];
 const ABAJUR = 'abajur';
 
 // assentos: [x, z, altura]. luzes: { p, cor, f (força), r (alcance), sombra, treme, halo: [y, z, raio, força] }.
-// peca: o retângulo do jogo dentro do cômodo, onde o app desenha por cima. jogar: onde a pessoa para para jogar.
+// pecas: o retângulo de cada jogo dentro do cômodo, onde o app desenha por cima.
 export const PLANTAS = {
   sala: {
     monta: sala, casca: { janelas: [JANELA_E], cobogo: true, portas: [-1, 1], telao: false }, parede: 0,
@@ -660,7 +772,7 @@ export const PLANTAS = {
       { p: [0.05, 0.82, 0.32], cor: [1, 0.5, 0.17], f: 1.15, r: 4.5, sombra: true, treme: true, halo: [0.66, 0.35, 0.55, 0.4] },
       { p: [4.5, 1.45, -3.2], cor: [0.25, 0.75, 1], f: 0.6, r: 3.4, sempre: true, halo: [1.45, -3.6, 0.9, 0.18] },
     ],
-    peca: { x0: 4.17, x1: 4.83, y0: 1.1, y1: 1.72, z: -3.8 }, jogar: [4.45, -2.95],
+    pecas: { invasores: { x0: 4.17, x1: 4.83, y0: 1.1, y1: 1.72, z: -3.8 } },
   },
   quarto: {
     monta: quarto, casca: { cor: '#d3d6ee', janelas: [JANELA_E], portas: [1] }, parede: 1,
@@ -671,9 +783,22 @@ export const PLANTAS = {
       { p: [0.16, 0.95, -3.75], cor: [1, 0.86, 0.62], f: 1.1, r: 5.5, sombra: true, halo: [0.76, -3.9, 0.9, 0.4] },
       { p: [-4.7, 1.86, 3.35], cor: ABAJUR, f: 2.6, r: 8, sombra: true, halo: [1.88, 3.65, 1.6, 0.3] },
       { p: [0.4, 3.3, -3.7], cor: [1, 0.72, 0.5], f: 1.3, r: 6.5 },
-      { p: [4.15, 2.3, -3.6], cor: [0.45, 0.85, 0.6], f: 0.7, r: 3.8, sempre: true },
+      { p: [3.9, 1.05, -3.5], cor: [0.45, 0.68, 1], f: 0.6, r: 3.2, sempre: true },
     ],
-    peca: { x0: 3.28, x1: 5.12, y0: 1.36, y1: 3.57, z: -4.42 }, jogar: [3.35, -2.9],
+    pecas: { quatro: { x0: 0.49, x1: 1.91, y0: 0.5, y1: 1.71, z: 0.65 } },
+  },
+  biblioteca: {
+    monta: biblioteca, casca: { cor: '#44675a', janelas: [JANELA_E], portas: [-1, 1] }, parede: 6,
+    tapete: [-0.9, 0.75, 2.25, 1.65], tapeteTipo: 2,
+    assentos: [[-1.5, -0.42, 0.5], [-0.3, -0.42, 0.5], [-1.5, 1.68, 0.5], [-0.3, 1.68, 0.5], [3.06, 1.09, 0.5], [3.06, 2.01, 0.5], [4.05, 3.35, 0.4]],
+    luzes: [
+      { p: [-0.9, 3.2, 1.2], cor: ABAJUR, f: 4.6, r: 10.5, sombra: true },
+      { p: [2.05, 1.86, 3.3], cor: ABAJUR, f: 2.4, r: 8, sombra: true, halo: [1.88, 3.6, 1.5, 0.28] },
+      { p: [4.88, 1.36, -3.8], cor: ABAJUR, f: 1.8, r: 6, halo: [1.25, -3.85, 1.1, 0.28] },
+      { p: [4.75, 0.5, 1.55], cor: [1, 0.42, 0.12], f: 2.2, r: 5.5, sombra: true, treme: true, sempre: true, halo: [0.5, 1.6, 1.1, 0.44] },
+      { p: [0, 3.5, -3.4], cor: [1, 0.86, 0.66], f: 1.3, r: 5.5, sempre: true },
+    ],
+    pecas: { stop: { x0: -2.15, x1: 2.15, y0: 1.38, y1: 3.38, z: -4.38 }, letras: { x0: 3.28, x1: 5.12, y0: 1.5, y1: 3.71, z: -4.42 } },
   },
   atelie: {
     monta: atelie, casca: { piso: MAT.cimento, cor: '#efece4', janelas: [JANELA_E, JANELA_D], portas: [-1, 1] }, parede: 2,
@@ -683,7 +808,7 @@ export const PLANTAS = {
       { p: [2.4, 3.1, 2.5], cor: ABAJUR, f: 4.2, r: 9.5, sombra: true, halo: [3.2, 2.6, 1.3, 0.34] },
       { p: [0, 3.6, -1.2], cor: [1, 0.9, 0.76], f: 2.2, r: 7, sombra: true },
     ],
-    peca: { x0: -1.1, x1: 1.1, y0: 0.85, y1: 2.5, z: -0.92 }, jogar: [0, 0.4],
+    pecas: { rabisco: { x0: -1.1, x1: 1.1, y0: 0.85, y1: 2.5, z: -0.92 } },
   },
   cozinha: {
     monta: cozinha, casca: { piso: MAT.ladrilho, cor: '#f1e6d0', janelas: [JANELA_D], portas: [-1, 1] }, parede: 4,
@@ -694,7 +819,7 @@ export const PLANTAS = {
       { p: [0.3, 2.9, -3.6], cor: [1, 0.82, 0.6], f: 1.7, r: 6.5 },
       { p: [-1.83, 0.45, -3.2], cor: [1, 0.48, 0.14], f: 0.75, r: 3, treme: true, sempre: true, halo: [0.4, -3.6, 0.6, 0.3] },
     ],
-    peca: { x0: -0.98, x1: 0.98, y0: 0.84, y1: 2.52, z: 0.26 }, jogar: [0, 1.75],
+    pecas: { xtudo: { x0: -0.56, x1: 0.56, y0: 0.85, y1: 1.9, z: 0.36 } },
   },
   estudio: {
     monta: estudio, casca: { cor: '#c79a6a', janelas: [JANELA_E], portas: [-1, 1] }, parede: 3,
@@ -704,7 +829,7 @@ export const PLANTAS = {
       { p: [-3.8, 1.3, -3.78], cor: ABAJUR, f: 2.6, r: 8, sombra: true, halo: [1.2, -3.8, 1.4, 0.32] },
       { p: [-4.7, 1.86, 3.5], cor: ABAJUR, f: 3, r: 9, sombra: true, halo: [1.88, 3.8, 1.7, 0.34] },
     ],
-    peca: { x0: -2.6, x1: 2.6, y0: 1.0, y1: 3.6, z: -4.38 }, jogar: [0, -1.4],
+    pecas: { batucada: { x0: -2.6, x1: 2.6, y0: 1.0, y1: 3.6, z: -4.38 } },
   },
   quintal: {
     monta: quintal, aberto: true, parede: 5,
@@ -716,7 +841,7 @@ export const PLANTAS = {
       { p: [4.6, 3, 2], cor: [1, 0.68, 0.34], f: 2, r: 8 },
       { p: [-4.1, 1.25, -3.6], cor: [1, 0.36, 0.08], f: 1.3, r: 4, treme: true, sempre: true, halo: [1.1, -3.8, 0.9, 0.42] },
     ],
-    peca: { x0: -0.95, x1: 0.95, y0: 1.75, y1: 2.5, z: -4.38 }, jogar: null,
+    pecas: { gol: { x0: -0.95, x1: 0.95, y0: 1.75, y1: 2.5, z: -4.38 } },
   },
 };
 

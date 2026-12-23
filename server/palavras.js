@@ -1,4 +1,4 @@
-// As palavras e os ritmos dos jogos da casa (server/jogos.js).
+// As palavras e os ritmos dos jogos da casa (server/jogos.js e server/rabisco.js).
 
 // Cinco letras: as respostas. O acento não conta na hora de chutar.
 export const CINCO = [
@@ -26,22 +26,69 @@ export const CINCO = [
   'neném', 'ninho', 'roupa', 'queda', 'couve', 'pudim', 'grilo', 'tatuí', 'polvo', 'aveia', 'barba', 'cofre', 'chave', 'trena',
 ];
 
-// Rabisco: o que dá para desenhar.
-export const DESENHOS = [
-  'abacaxi', 'abelha', 'abajur', 'âncora', 'aranha', 'arco-íris', 'árvore', 'avião', 'bailarina', 'balão', 'banana', 'bandeira', 'barata', 'barco',
-  'bicicleta', 'bigode', 'bolo', 'bomba', 'boné', 'borboleta', 'bota', 'brigadeiro', 'bruxa', 'cachoeira', 'cachorro', 'cachorro-quente', 'cadeira',
-  'caderno', 'café', 'caju', 'cama', 'camelo', 'caminhão', 'camisa', 'caneta', 'canguru', 'capacete', 'capivara', 'caracol', 'caranguejo', 'carro',
-  'carta', 'casa', 'castelo', 'cavalo', 'cenoura', 'chapéu', 'chave', 'chinelo', 'chuva', 'churrasco', 'cobra', 'coelho', 'coqueiro', 'coração',
-  'coroa', 'coruja', 'coxinha', 'dado', 'dente', 'dinossauro', 'disco voador', 'dragão', 'elefante', 'escada', 'escova de dente', 'escorpião',
-  'espada', 'espelho', 'esqueleto', 'estrela', 'fada', 'fantasma', 'farol', 'feijoada', 'ferradura', 'filtro de barro', 'flamingo', 'flauta', 'flor',
-  'foca', 'fogueira', 'foguete', 'formiga', 'garfo', 'gato', 'geladeira', 'girafa', 'golfinho', 'guarda-chuva', 'guitarra', 'hambúrguer',
-  'helicóptero', 'igreja', 'ilha', 'ímã', 'jacaré', 'janela', 'joaninha', 'lâmpada', 'lápis', 'leão', 'limão', 'livro', 'lobo', 'lua', 'luva',
-  'maçã', 'macaco', 'melancia', 'mesa', 'microfone', 'milho', 'montanha', 'morcego', 'moto', 'navio', 'ninho', 'nuvem', 'óculos', 'olho', 'onça',
-  'osso', 'ovelha', 'ovo frito', 'palhaço', 'pão de queijo', 'panela', 'papagaio', 'paraquedas', 'pato', 'peixe', 'peteca', 'piano', 'picolé',
-  'pinguim', 'pipa', 'pipoca', 'pirâmide', 'pirata', 'pizza', 'ponte', 'porco', 'presente', 'pulseira', 'queijo', 'rainha', 'rato', 'rede',
-  'relógio', 'robô', 'roda-gigante', 'sapato', 'sapo', 'saci', 'semáforo', 'sereia', 'sino', 'sofá', 'sol', 'sorvete', 'submarino', 'tamanduá',
-  'tambor', 'tartaruga', 'telefone', 'televisão', 'tesoura', 'tigre', 'tomada', 'tomate', 'torneira', 'trem', 'trenó', 'troféu', 'tubarão', 'tucano',
-  'unicórnio', 'urso', 'vaca', 'vampiro', 'vassoura', 'vela', 'ventilador', 'violão', 'vulcão', 'xícara', 'zebra', 'zíper',
+// Rabisco: os tópicos e o que dá para desenhar em cada um. icone: o desenho do Pinguim que ilustra o cartão.
+const lista = (t) => t.trim().split(/\s*,\s*/);
+export const TOPICOS = [
+  {
+    id: 'animais', nome: 'Animais', icone: 'gato',
+    palavras: lista(`abelha, aranha, avestruz, baleia, barata, bicho-preguiça, borboleta, burro, cachorro, camaleão, camelo, canguru, capivara, caracol, caranguejo, cavalo, cavalo-marinho, cobra, coelho, coruja, elefante,
+      escorpião, esquilo, flamingo, foca, formiga, galinha, gato, girafa, golfinho, hipopótamo, jacaré, joaninha, leão, lobo, macaco, morcego, mosquito, onça, ovelha, papagaio, pato, pavão, peixe, pinguim, polvo, porco, porco-espinho, raposa, rato,
+      rinoceronte, sapo, tamanduá, tartaruga, tatu, tigre, tubarão, tucano, urso, vaca, zebra`),
+  },
+  {
+    id: 'comidas', nome: 'Comidas', icone: 'pizza',
+    palavras: lista(`abacaxi, açaí, algodão-doce, banana, batata frita, bolo, brigadeiro, cachorro-quente, café, cenoura, cereja, chocolate, churrasco, coco, cogumelo, cookie, coxinha, espetinho, feijoada, hambúrguer, limão, macarrão, maçã, melancia,
+      milho, morango, omelete, ovo frito, panqueca, pão de queijo, pastel, picolé, pimenta, pipoca, pizza, pudim, queijo, rosquinha, salada, sanduíche, sopa, sorvete, sushi, taco, tapioca, tomate, torta, uva`),
+  },
+  {
+    id: 'objetos', nome: 'Objetos', icone: 'chave',
+    palavras: lista(`abajur, âncora, balde, bigorna, boné, bota, bússola, cadeado, cadeira, caderno, câmera, caneta, capacete, carta, chapéu, chave, chinelo, controle remoto, coroa, dado, escada, escova de dente, espada, espelho, fone de ouvido, garfo,
+      geladeira, guarda-chuva, guitarra, ímã, lâmpada, lanterna, lápis, livro, lupa, luva, martelo, microfone, mochila, óculos, panela, pente, piano, presente, relógio, sofá, tambor, telefone, televisão, tesoura, tomada, troféu, vassoura, vela,
+      ventilador, violão, xícara, zíper`),
+  },
+  {
+    id: 'filmes', nome: 'Filmes e séries', icone: 'claquete',
+    palavras: lista(`A Bela e a Fera, A Pequena Sereia, Aladdin, Avatar, Barbie, Batman, Bob Esponja, Branca de Neve, Carros, Chapolin, Chaves, Cinderela, De Volta para o Futuro, Divertida Mente, Encanto, Frozen, Godzilla, Harry Potter, Homem-Aranha,
+      Homem de Ferro, Jurassic Park, King Kong, La Casa de Papel, Madagascar, Matrix, Moana, Naruto, O Rei Leão, Os Simpsons, Peter Pan, Pinóquio, Piratas do Caribe, Procurando Nemo, Ratatouille, Round 6, Scooby-Doo, Shrek, Star Wars, Stranger Things,
+      Superman, Tartarugas Ninja, Titanic, Tom e Jerry, Toy Story, Transformers, Tubarão, Up, Velozes e Furiosos, Wandinha`),
+  },
+  {
+    id: 'jogos', nome: 'Videogames', icone: 'controle',
+    palavras: lista(`Among Us, Angry Birds, Bomberman, Candy Crush, Counter-Strike, Crash Bandicoot, Cuphead, Donkey Kong, Fall Guys, FIFA, Fortnite, Free Fire, God of War, Gran Turismo, GTA, Guitar Hero, Just Dance, League of Legends, Mario Kart,
+      Minecraft, Mortal Kombat, Pac-Man, Plants vs. Zombies, Pokémon, Pong, Resident Evil, Roblox, Rocket League, Sonic, Space Invaders, Street Fighter, Subway Surfers, Super Mario, Tetris, The Sims, Valorant, Zelda`),
+  },
+  {
+    id: 'lugares', nome: 'Lugares e natureza', icone: 'casa',
+    palavras: lista(`acampamento, aeroporto, arco-íris, árvore, biblioteca, cachoeira, cacto, casa, castelo, caverna, cemitério, chuva, cinema, circo, coqueiro, deserto, escola, estrela, farol, fazenda, flor, floresta, fogueira, hospital, igreja, iglu,
+      ilha, labirinto, lua, montanha, nuvem, padaria, parque de diversões, piscina, ponte, praia, prédio, raio, rio, semáforo, sol, supermercado, tornado, vulcão, zoológico`),
+  },
+  {
+    id: 'transportes', nome: 'Transportes', icone: 'barco',
+    palavras: lista(`ambulância, avião, balão, barco, bicicleta, caminhão, canoa, carro, carroça, carrinho de bebê, carrinho de supermercado, charrete, disco voador, elevador, escada rolante, fórmula 1, foguete, helicóptero, jangada, jet ski, metrô, moto,
+      navio, ônibus, paraquedas, patinete, patins, skate, submarino, táxi, teleférico, trator, trem, trenó, triciclo`),
+  },
+  {
+    id: 'profissoes', nome: 'Profissões e pessoas', icone: 'martelo',
+    palavras: lista(`astronauta, bailarina, barbeiro, bombeiro, bruxa, caçador, cantor, carteiro, cavaleiro, cientista, cozinheiro, dentista, detetive, eletricista, enfermeira, esqueleto, fada, fantasma, faxineiro, fotógrafo, garçom, jardineiro,
+      jogador de futebol, juiz, ladrão, mágico, maquinista, marinheiro, mecânico, médico, mergulhador, motorista, múmia, noiva, padeiro, palhaço, pedreiro, pescador, pintor, pirata, policial, professor, rainha, rei, robô, sereia, soldado,
+      surfista, vampiro, vaqueiro, zumbi`),
+  },
+  {
+    id: 'esportes', nome: 'Esportes e brincadeiras', icone: 'pipa',
+    palavras: lista(`amarelinha, arco e flecha, basquete, boliche, boxe, cabo de guerra, cabra-cega, capoeira, corrida, dominó, esconde-esconde, escalada, esgrima, futebol, futebol americano, ginástica, golfe, gol de bicicleta, handebol, judô,
+      levantamento de peso, natação, paraquedismo, peteca, pião, pingue-pongue, pipa, pular corda, quebra-cabeça, queimada, remo, salto em altura, salto com vara, sinuca, skate, surfe, tênis, tiro ao alvo, truco, vôlei, xadrez, ioga`),
+  },
+  {
+    id: 'acoes', nome: 'Ações', icone: 'coração',
+    palavras: lista(`abraçar, acordar, beber, beijar, brigar, cair, cantar, casar, chorar, chutar, comer, correr, cozinhar, dançar, desenhar, dirigir, dormir, escalar, escorregar, escovar os dentes, escrever, espirrar, estudar, fotografar, fugir, gritar,
+      jogar videogame, lavar louça, ler, mergulhar, nadar, passar roupa, pedir carona, pensar, pentear, pescar, pintar, pular, remar, rezar, rir, roncar, soprar, sonhar, subir escada, tomar banho, tropeçar, varrer, voar`),
+  },
+  {
+    id: 'brasil', nome: 'Brasil', icone: 'bandeira',
+    palavras: lista(`acarajé, açaí, arara, baiana, bandeira, berimbau, biquíni, bumba meu boi, cachaça, caipirinha, cangaceiro, capivara, capoeira, carnaval, carro de som, chimarrão, churrasco, coco, Cristo Redentor, curupira, escola de samba, feijoada,
+      festa junina, filtro de barro, fusca, futebol, garoa, guaraná, jangada, mandioca, mula sem cabeça, onça, orelhão, pandeiro, pão de açúcar, pão de queijo, pastel de feira, Pelé, pipa, quadrilha, rede, saci, samba, sertão, tucano, trio elétrico,
+      Vitória-régia`),
+  },
 ];
 
 // Batucada: ritmos prontos. Uma linha por instrumento, na ordem de INSTRUMENTOS (public/js/jogos/regras.js).

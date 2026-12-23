@@ -1,4 +1,4 @@
-// Quarto: cinco letras. A grade é uma só para o cômodo inteiro: cada chute é de alguém e ajuda todo mundo.
+// Biblioteca: cinco letras. A grade é uma só para o cômodo inteiro: cada chute é de alguém e ajuda todo mundo.
 import { bip, el, limpo, semAcento, semPressa } from './comum.js';
 
 const FILAS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
@@ -117,7 +117,7 @@ export class CincoLetras {
           ? `Não foi dessa vez. Era <b class="cl-certa">${limpo(this.e.palavra)}</b>.`
           : linhas.length
             ? '<i data-c="c"></i>lugar certo <i data-c="q"></i>tem, em outro lugar <i data-c="n"></i>não tem'
-            : 'Uma palavra de cinco letras, seis chutes. Todo mundo do quarto joga junto.';
+            : 'Uma palavra de cinco letras, seis chutes. Todo mundo da biblioteca joga junto.';
     this.casa.mudou();
   }
 

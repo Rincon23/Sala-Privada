@@ -1,14 +1,23 @@
 // O que o app e o servidor precisam calcular igual: a ordem dos cômodos da casa, por onde se entra
 // neles e a física da bola do quintal. Só contas, sem página nem rede (o servidor importa este arquivo).
 
+// Cada cômodo tem um ou dois jogos; a ordem é a de quem mora ao lado de quem.
 export const COMODOS = [
-  { id: 'quarto', nome: 'Quarto', icone: 'bed', jogo: 'Cinco letras' },
-  { id: 'atelie', nome: 'Ateliê', icone: 'brush', jogo: 'Rabisco' },
-  { id: 'cozinha', nome: 'Cozinha', icone: 'pot', jogo: 'Quatro em linha' },
-  { id: 'sala', nome: 'Sala', icone: 'sofa', jogo: 'Invasores' },
-  { id: 'estudio', nome: 'Estúdio', icone: 'music', jogo: 'Batucada' },
-  { id: 'quintal', nome: 'Quintal', icone: 'ball', jogo: 'Golzinho' },
+  { id: 'quarto', nome: 'Quarto', icone: 'bed', jogos: ['quatro'] },
+  { id: 'biblioteca', nome: 'Biblioteca', icone: 'books', jogos: ['stop', 'letras'] },
+  { id: 'atelie', nome: 'Ateliê', icone: 'brush', jogos: ['rabisco'] },
+  { id: 'cozinha', nome: 'Cozinha', icone: 'pot', jogos: ['xtudo'] },
+  { id: 'sala', nome: 'Sala', icone: 'sofa', jogos: ['invasores'] },
+  { id: 'estudio', nome: 'Estúdio', icone: 'music', jogos: ['batucada'] },
+  { id: 'quintal', nome: 'Quintal', icone: 'ball', jogos: ['gol'] },
 ];
+export const JOGOS = {
+  quatro: 'Quatro em linha', stop: 'STOP', letras: 'Cinco letras', rabisco: 'Rabisco', xtudo: 'X-tudo', invasores: 'Invasores', batucada: 'Batucada', gol: 'Golzinho',
+};
+// Quantas pessoas jogam ao mesmo tempo. Sem limite: todo o cômodo joga junto.
+const CABEM = { quatro: '1 a 4', xtudo: '1 a 4', invasores: '1 a 4' };
+export const cabem = (jogo) => CABEM[jogo] || '1 ou mais';
+export const jogosDe = (comodo) => comodoDe(comodo)?.jogos || [];
 export const ENTRADA = 'sala'; // quem chega na casa aparece aqui
 export const indiceDe = (id) => COMODOS.findIndex((c) => c.id === id);
 export const comodoDe = (id) => COMODOS[indiceDe(id)] || null;
@@ -145,3 +154,29 @@ export const INSTRUMENTOS = [
   { id: 'baixo', nome: 'Baixo', cor: '#ff8fc7' },
   { id: 'teclado', nome: 'Teclado', cor: '#7fe3e0' },
 ];
+
+// ---------- o STOP ----------
+
+export const TEMAS_STOP = {
+  nome: 'Nome', animal: 'Animal', comida: 'Comida ou bebida', fruta: 'Fruta', cor: 'Cor', lugar: 'Cidade, estado ou país', objeto: 'Objeto', profissao: 'Profissão',
+  filme: 'Filme ou série', jogo: 'Jogo', musica: 'Cantor ou banda', marca: 'Marca', corpo: 'Parte do corpo', sogra: 'Minha sogra é',
+};
+const ARTIGOS = /^(o|a|os|as|um|uma|the) +(?=\S)/;
+export const semEnfeite = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/ +/g, ' ').trim();
+export const semArtigo = (t) => semEnfeite(t).replace(ARTIGOS, '');
+// Vale começar com artigo: "O Rei Leão" serve para O e para R.
+export const comecaCom = (texto, letra) => {
+  const x = semEnfeite(texto);
+  const l = letra.toLowerCase();
+  return x.length > 1 && (x[0] === l || semArtigo(x)[0] === l);
+};
+
+// ---------- o X-tudo ----------
+// chapa: precisa fritar antes. lado: vai na bandeja, a qualquer hora.
+
+export const INGREDIENTES = {
+  pao: { nome: 'Pão' }, carne: { nome: 'Hambúrguer', chapa: true }, queijo: { nome: 'Queijo' }, alface: { nome: 'Alface' }, tomate: { nome: 'Tomate' },
+  fritas: { nome: 'Fritas', lado: true }, ovo: { nome: 'Ovo', chapa: true }, guarana: { nome: 'Guaraná', lado: true }, bacon: { nome: 'Bacon', chapa: true },
+  cebola: { nome: 'Cebola' }, palha: { nome: 'Batata palha' }, molho: { nome: 'Molho' }, suco: { nome: 'Suco', lado: true }, picles: { nome: 'Picles' },
+};
+export const CHAPA = { lugares: 4, pronto: 3000, queima: 8500 };
