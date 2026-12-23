@@ -6,6 +6,11 @@ services:
     restart: unless-stopped
     init: true
     env_file: .env
+    # Se o servidor liga e o Docker sobe antes da rede, o container guarda um DNS vazio e fica sem achar o
+    # Cloudflare (sem voz e sem vídeo) até ser recriado. Com o DNS escrito aqui, isso não acontece.
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     environment:
       TZ: America/Sao_Paulo
     ports:
