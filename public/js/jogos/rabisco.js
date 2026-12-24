@@ -187,10 +187,12 @@ export class Rabisco {
       }
       if (traco.pts.length / 2 > antes) this.riscar(traco, antes);
     };
+    let dedo = null;
     tela.addEventListener('pointerdown', (e) => {
       if (!this.desenho || e.button || traco) return;
       e.preventDefault();
       tela.setPointerCapture?.(e.pointerId);
+      dedo = e.pointerId; // a palma ou um segundo dedo não entram no traço
       const f = this.ferramenta;
       const forma = f === 'lapis' || f === 'borracha' ? undefined : f;
       traco = { id: Math.random().toString(36).slice(2, 12), de: this.casa.eu()?.id, cor: f === 'borracha' ? PAPEL : this.cor, larg: f === 'borracha' ? this.larg * 1.6 : this.larg, forma, pts: [] };
@@ -210,7 +212,7 @@ export class Rabisco {
       traco = null;
     });
     tela.addEventListener('pointermove', (e) => {
-      if (!traco) return;
+      if (!traco || e.pointerId !== dedo) return;
       if (fundo) {
         traco.pts.splice(2, 2, ...ponto(e));
         this.tela.putImageData(fundo, 0, 0);
@@ -219,8 +221,8 @@ export class Rabisco {
       somar(e);
       mandar();
     });
-    const soltar = () => {
-      if (!traco) return;
+    const soltar = (e) => {
+      if (!traco || e.pointerId !== dedo) return;
       mandar(true);
       if (fundo && this.chegou) this.refazer(); // alguém riscou enquanto a forma esticava
       this.chegou = false;

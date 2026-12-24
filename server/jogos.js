@@ -1,13 +1,19 @@
-// Os jogos da casa. Aqui ficam Cinco letras, Quatro em linha, Invasores, Batucada e Golzinho; o Rabisco, o
-// STOP e o X-tudo têm arquivos próprios. O servidor é o juiz: guarda a palavra, o tabuleiro, o placar e a
-// batida, e manda o estado para quem está no cômodo. Todos funcionam com uma pessoa só e com até quatro
-// (ou mais) na mesma partida. Tudo fica na memória e some quando a casa esvazia
+// Os jogos da casa. Aqui ficam Cinco letras, Quatro em linha, Invasores, Batucada e Golzinho; os outros
+// têm arquivos próprios. O servidor é o juiz: guarda a palavra, o tabuleiro, o placar e a
+// batida, e manda o estado para quem está no cômodo. Todos funcionam com uma pessoa só (o Pinguim e a
+// família dele completam) e cada um tem o seu número de lugares. Tudo fica na memória e some quando a casa esvazia
 // (menos os recordes do fliperama e do X-tudo, que ficam no canal).
 import { ARENA, BOLA, CAMPO, INSTRUMENTOS, PASSOS, bolaEm, cair, golDe, jogosDe, linhaDe4, tabuleiroPara } from '../public/js/jogos/regras.js';
-import { PINGUIM, embaralhar, entre, inteiro, semAcento, sortear } from './ajudas.js';
+import { PINGUIM, embaralhar, entre, inteiro, real, semAcento, sortear } from './ajudas.js';
+import { cobrinha, rastro, tinta } from './arena.js';
+import { golfe } from './golfe.js';
+import { ludo } from './ludo.js';
+import { existe } from './dicionario.js';
 import { CINCO, RITMOS } from './palavras.js';
 import { rabisco } from './rabisco.js';
 import { stop } from './stop.js';
+import { damas, xadrez } from './tabuleiros.js';
+import { uno } from './uno.js';
 import { xtudo } from './xtudo.js';
 
 // mesa: o que cada jogo recebe da casa: { gente(), todos(msg, menosId), para(id, msg), estado(), agora() }.
@@ -41,6 +47,11 @@ function cincoLetras(mesa) {
   };
   return {
     estado: () => e,
+    saiu() {
+      if (mesa.gente().length) return;
+      e = null; // biblioteca vazia: tudo do começo
+      nova();
+    },
     acao(p, m) {
       if (m.acao === 'nova' && e.fim) {
         nova();
@@ -49,6 +60,8 @@ function cincoLetras(mesa) {
       if (m.acao !== 'chutar' || e.fim) return;
       const chute = semAcento(m.palavra);
       if (!/^[a-z]{5}$/.test(chute) || e.linhas.some((l) => l.palavra === chute)) return;
+      // Fora do dicionário não gasta chute: só quem escreveu fica sabendo.
+      if (!existe(chute)) return mesa.para(p.id, { ev: 'inexistente', palavra: chute });
       const cores = conferir(chute);
       e.linhas.push({ palavra: chute, cores, nome: p.name, cor: p.color });
       if (cores === 'ccccc') {
@@ -87,8 +100,8 @@ function quatroEmLinha(mesa) {
     const k = comeca++ % ordem.length;
     Object.assign(e, { ...tabuleiroPara(ordem.length), fase: 'jogando', ordem: [...ordem.slice(k), ...ordem.slice(0, k)], venceu: null, casas: null, ultima: -1 });
     e.vez = e.ordem[0];
-    mesa.estado();
     pensar();
+    mesa.estado();
     return true;
   };
   const jogar = (col) => {
@@ -98,13 +111,14 @@ function quatroEmLinha(mesa) {
     if (e.casas || !e.tab.includes('0')) {
       clearTimeout(timer);
       e.fase = 'fim';
+      e.ate = 0;
       e.venceu = e.casas ? e.vez : -1;
       if (e.casas) e.placar[e.vez]++;
       return mesa.estado();
     }
     e.vez = e.ordem[(e.ordem.indexOf(e.vez) + 1) % e.ordem.length];
-    mesa.estado();
     pensar();
+    mesa.estado();
   };
   const escolher = () => {
     if (e.ordem.length === 2) return melhorColuna(e.tab, e.vez + 1, e.ordem.find((i) => i !== e.vez) + 1);
@@ -116,8 +130,11 @@ function quatroEmLinha(mesa) {
     clearTimeout(timer);
     if (e.fase !== 'jogando') return;
     const vez = e.vez;
-    timer = setTimeout(() => e.fase === 'jogando' && e.vez === vez && jogar(escolher()), e.j[vez].id === PINGUIM.id ? 750 : DEMORA_MS);
+    const robo = e.j[vez].id === PINGUIM.id;
+    e.ate = robo ? 0 : mesa.agora() + DEMORA_MS;
+    timer = setTimeout(() => e.fase === 'jogando' && e.vez === vez && jogar(escolher()), robo ? 750 : DEMORA_MS);
   };
+  const contas = Array(LUGARES).fill(null); // a conta de quem o Pinguim está cobrindo em cada lugar
   const levantar = (i) => {
     e.j[i] = null;
     e.placar[i] = 0;
@@ -128,9 +145,14 @@ function quatroEmLinha(mesa) {
       e.placar.fill(0);
       return paraMesa();
     }
-    if (e.fase !== 'jogando') return;
     const k = e.ordem.indexOf(i);
-    if (k < 0) return;
+    if (e.fase !== 'jogando' || k < 0) return;
+    // O Pinguim assume a cor de quem saiu. Só existe um: se já estava na mesa, segue quem ficou.
+    if (!e.j.some((x) => x?.id === PINGUIM.id)) {
+      e.j[i] = { ...PINGUIM };
+      if (e.vez === i) pensar();
+      return;
+    }
     e.ordem.splice(k, 1);
     if (e.ordem.length < 2) return paraMesa();
     if (e.vez === i) {
@@ -151,6 +173,7 @@ function quatroEmLinha(mesa) {
       const i = e.j.findIndex((x) => x?.id === p.id);
       if (i < 0) return;
       levantar(i);
+      contas[i] = e.j[i] ? p.userId : null;
       mesa.estado();
     },
     fechar: () => clearTimeout(timer),
@@ -158,22 +181,33 @@ function quatroEmLinha(mesa) {
       const meu = e.j.findIndex((x) => x?.id === p.id);
       const pinguim = e.j.findIndex((x) => x?.id === PINGUIM.id);
       if (m.acao === 'sentar' && meu < 0) {
-        // Mesa cheia com o Pinguim: ele dá o lugar para gente de verdade.
-        if (!e.j.includes(null) && pinguim >= 0) levantar(pinguim);
-        if (sentar(p, inteiro(m.lado, 0, LUGARES - 1)) >= 0) mesa.estado();
+        // Mesa cheia com o Pinguim: ele dá o lugar para gente de verdade, até no meio da partida.
+        // Quem caiu e voltou retoma a própria cor.
+        const minha = pinguim >= 0 && !!p.userId && contas[pinguim] === p.userId;
+        if (pinguim >= 0 && (minha || !e.j.includes(null))) {
+          e.j[pinguim] = { id: p.id, nome: p.name };
+          e.placar[pinguim] = 0;
+          if (e.fase === 'jogando' && e.vez === pinguim) pensar();
+        } else if (sentar(p, inteiro(m.lado, 0, LUGARES - 1)) < 0) return;
+        if (e.fase === 'fim') paraMesa();
+        mesa.estado();
       } else if (m.acao === 'pinguim') {
+        if (e.fase === 'jogando') return;
         if (pinguim >= 0) {
           if (meu < 0) return;
           levantar(pinguim);
+          if (e.fase === 'fim') paraMesa();
           return mesa.estado();
         }
         if (meu < 0 && sentar(p, null) < 0) return;
         const i = e.j.indexOf(null);
         if (i < 0) return;
         e.j[i] = { ...PINGUIM };
+        contas[i] = null;
         // Só eu e ele: já começa.
-        if (e.fase !== 'jogando' && lugares().length === 2) comecar();
-        else mesa.estado();
+        if (lugares().length === 2) return comecar();
+        if (e.fase === 'fim') paraMesa();
+        mesa.estado();
       } else if (meu < 0) {
         return;
       } else if (m.acao === 'levantar') {
@@ -315,7 +349,7 @@ function invasores(mesa) {
     clearInterval(timer);
     const todos = [...g.j.values()].sort((a, b) => b.pontos - a.pontos);
     const { pontos, onda } = g;
-    const nomes = todos.map((j) => j.nome);
+    const nomes = todos.map((j) => j.nome).sort((a, b) => a.localeCompare(b)); // a mesma turma é sempre o mesmo recorde
     const nome = nomes.length > 1 ? `${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}` : nomes[0] || '';
     retrato();
     g = null;
@@ -403,7 +437,7 @@ function invasores(mesa) {
         return false;
       }
       if (g.voa && Math.abs(g.voa.x - t.x) < 10 && Math.abs(18 - t.y) < 8) {
-        const p = sortear([100, 150, 200, 300]);
+        const p = sortear([50, 100, 150, 300]);
         ganhar(t.de, p);
         g.ex.push([Math.round(g.voa.x), 18, 1, p]);
         g.voa = null;
@@ -446,6 +480,7 @@ function invasores(mesa) {
     estado,
     saiu: largar,
     fechar: () => clearInterval(timer),
+    completo: () => ({ chegou: true }), // quem está com o painel aberto pede os retratos de novo
     acao(p, m) {
       if (m.acao === 'olhar') {
         if (m.on) olhando.add(p.id);
@@ -460,8 +495,8 @@ function invasores(mesa) {
         return mesa.estado();
       }
       const j = g?.j.get(p.id);
-      const x = Number(m.x);
-      if (!j || j.vidas <= 0 || !Number.isFinite(x)) return;
+      const x = real(m.x);
+      if (!j || j.vidas <= 0 || x === null) return;
       j.x = entre(x, 10, ARENA.largura - 10);
       const agora = mesa.agora();
       if (m.acao === 'tiro' && agora - j.ultimo > 200 && g.tiros.filter((t) => t.de === j.id).length < 3) {
@@ -506,8 +541,8 @@ function batucada(mesa) {
         e.tocando = !!m.on;
         if (e.tocando) e.desde = mesa.agora() + 250;
       } else if (m.acao === 'ritmo') {
+        if (!Object.hasOwn(RITMOS, String(m.ritmo))) return;
         const r = RITMOS[m.ritmo];
-        if (!r) return;
         const andou = (mesa.agora() - e.desde) / passoMs();
         e.grade = r.grade.map((l) => parseInt([...l].map((c) => (c === 'x' ? 1 : 0)).join(''), 2));
         e.bpm = r.bpm;
@@ -535,6 +570,11 @@ function golzinho(mesa) {
   return {
     estado: () => e,
     fechar: () => clearTimeout(timer),
+    saiu() {
+      if (mesa.gente().length) return;
+      clearTimeout(timer);
+      Object.assign(e, { bola: { ...CENTRO, t: mesa.agora() }, placar: [0, 0], artilheiros: {}, gol: null });
+    },
     acao(p, m) {
       if (m.acao === 'zerar') {
         e.placar = [0, 0];
@@ -543,10 +583,11 @@ function golzinho(mesa) {
         return aoCentro();
       }
       if (m.acao !== 'chutar' || e.gol) return;
-      const [x, z, vx, vz, vy] = [m.x, m.z, m.vx, m.vz, m.vy].map(Number);
-      if (![x, z, vx, vz, vy].every(Number.isFinite)) return;
+      const [x, z, vx, vz, vy] = [m.x, m.z, m.vx, m.vz, m.vy].map(real);
+      if ([x, z, vx, vz, vy].includes(null)) return;
       const agora = mesa.agora();
-      if (agora - (p.ultimoChute || 0) < 90) return;
+      // Rápido demais: não vale, mas a bola da pessoa volta para onde a dos outros está.
+      if (agora - (p.ultimoChute || 0) < 90) return mesa.para(p.id, { ev: 'bola', bola: e.bola });
       // Chutou onde a bola não estava (atraso grande demais ou esperteza): não vale.
       const onde = bolaEm(e.bola, (agora - e.bola.t) / 1000);
       if (Math.hypot(onde.x - x, onde.z - z) > 1.9) return mesa.para(p.id, { ev: 'bola', bola: e.bola });
@@ -575,7 +616,7 @@ function golzinho(mesa) {
   };
 }
 
-const JOGOS = { quatro: quatroEmLinha, stop, letras: cincoLetras, rabisco, xtudo, invasores, batucada, gol: golzinho };
+const JOGOS = { quatro: quatroEmLinha, stop, letras: cincoLetras, rabisco, xtudo, invasores, batucada, gol: golzinho, uno, ludo, xadrez, damas, tinta, cobrinha, rastro, golfe };
 
 // ---------- as casas ----------
 

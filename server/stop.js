@@ -18,6 +18,7 @@ export function stop(mesa) {
   let letras = [];
   let vazias = 0; // rodadas seguidas em que ninguém escreveu nada
   let avisar = null;
+  const contas = new Map(); // conta -> id: quem recarrega a página volta com outro id
   const e = { fase: 'mesa', temas: [...PADRAO], rodadas: 5, n: 0, letra: '', ate: 0, j: {}, parou: null, resp: null };
 
   const depois = (ms, fn) => {
@@ -39,7 +40,20 @@ export function stop(mesa) {
   const sentar = (p) => {
     e.j[p.id] ??= { nome: p.name, cor: p.color, pontos: 0, feitas: 0, pronto: false };
     e.j[p.id].fora = false;
+    if (p.userId) contas.set(p.userId, p.id);
     return e.j[p.id];
+  };
+  // Voltou pela mesma conta: fica com os pontos e as respostas que já eram dela.
+  const herdar = (p) => {
+    const velho = contas.get(p.userId);
+    if (!velho || velho === p.id || !e.j[velho]?.fora) return;
+    e.j[p.id] = e.j[velho];
+    delete e.j[velho];
+    if (folhas.has(velho)) folhas.set(p.id, folhas.get(velho));
+    folhas.delete(velho);
+    for (const r of Object.values(e.resp || {}).flat()) if (r.id === velho) r.id = p.id;
+    if (e.parou === velho) e.parou = p.id;
+    contas.set(p.userId, p.id);
   };
   const presentes = () => mesa.gente().filter((p) => e.j[p.id]);
 
@@ -153,6 +167,7 @@ export function stop(mesa) {
     estado: () => e,
     completo: () => ({}),
     entrou(p) {
+      herdar(p);
       if (e.j[p.id]) {
         e.j[p.id].fora = false;
         if (folhas.has(p.id)) mesa.para(p.id, { ev: 'folha', n: e.n, folha: folhas.get(p.id) });
@@ -163,6 +178,8 @@ export function stop(mesa) {
       if (!mesa.gente().length) return paraMesa();
       if (!e.j[p.id]) return;
       e.j[p.id].fora = true;
+      // O voto de quem foi embora não derruba a resposta de ninguém.
+      if (e.fase === 'votando') for (const r of Object.values(e.resp).flat()) r.contra = r.contra.filter((id) => id !== p.id);
       if (e.fase === 'votando' && todosProntos()) return pontuar();
       if (e.fase === 'placar' && todosProntos()) return seguir();
       mesa.estado();
@@ -202,7 +219,7 @@ export function stop(mesa) {
       }
       if (m.acao === 'stop' && e.fase === 'escrevendo' && e.j[p.id] && cheias(p.id) === e.temas.length) return parar(p.id);
       if (m.acao === 'contra' && e.fase === 'votando' && e.j[p.id]) {
-        const r = e.resp[m.tema]?.find((x) => x.id === m.id);
+        const r = e.temas.includes(m.tema) && e.resp[m.tema]?.find((x) => x.id === m.id);
         if (!r || r.id === p.id || !r.serve) return;
         const i = r.contra.indexOf(p.id);
         if (i < 0) r.contra.push(p.id);

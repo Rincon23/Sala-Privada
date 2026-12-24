@@ -2860,6 +2860,8 @@ wss.on('connection', (ws, req) => {
     });
   });
   ws.on('close', () => onSocketClose(ws));
+  // Mensagem grande demais ou torta: o ws fecha só esta conexão. Sem este ouvinte, o erro derrubaria o servidor inteiro.
+  ws.on('error', (err) => log('AVISO', ws.device, `conexão fechada por mensagem inválida: ${err.code || err.message}`));
 });
 
 await loadUsage();

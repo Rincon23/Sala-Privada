@@ -106,6 +106,7 @@ export class Invasores {
       if (msg.recorde && this.casa.aberto()) this.casa.festejar();
     }
     if (!msg.estado) return;
+    if (msg.chegou && this.casa.aberto()) this.casa.jogar('olhar', { on: true });
     const estava = this.jogo;
     this.e = msg.estado;
     if (!estava && this.jogo) {
@@ -375,6 +376,10 @@ export class Invasores {
     }
     this.teclas[t] = desceu;
     return true;
+  }
+
+  soltar() {
+    this.teclas = {};
   }
 
   aoAbrir() {

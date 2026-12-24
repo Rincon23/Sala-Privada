@@ -67,14 +67,22 @@ export class Stop {
   resumo() {
     const { fase, letra, n, rodadas, j } = this.e;
     if (fase === 'mesa') return '';
-    if (fase === 'fim') return `${Object.values(j).sort((a, b) => b.pontos - a.pontos)[0]?.nome || 'ninguém'} ganhou`;
+    if (fase === 'fim') {
+      const [a, b] = Object.values(j).sort((x, y) => y.pontos - x.pontos);
+      return a && a.pontos !== b?.pontos ? `${a.nome} ganhou` : 'deu empate';
+    }
     return fase === 'sorteio' ? 'sorteando a letra…' : `letra ${letra}, rodada ${n} de ${rodadas}`;
   }
 
   receber(msg) {
     if (msg.ev === 'folha' && msg.n === this.e.n) {
-      this.folha = { ...msg.folha };
-      this.rodada = null;
+      // O que foi escrito sem internet vale mais do que a cópia do servidor, e vai para lá agora.
+      const minhas = Object.entries(this.folha).filter(([, x]) => x.trim());
+      const junta = { ...msg.folha, ...Object.fromEntries(minhas) };
+      const igual = (a, b) => this.e.temas.every((x) => (a[x] || '').trim() === (b[x] || '').trim());
+      if (!igual(junta, this.folha)) this.rodada = null; // só refaz o papel (e perde o cursor) se veio algo novo
+      this.folha = junta;
+      if (!igual(junta, msg.folha)) this.mandar();
     }
     if (msg.estado) {
       const antes = this.e;

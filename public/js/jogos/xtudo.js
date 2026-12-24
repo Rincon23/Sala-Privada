@@ -1,6 +1,6 @@
 // Cozinha: X-tudo. Os pedidos chegam, cada pessoa cuida de alguns ingredientes e a chapa é de todos.
 // O lanche se monta de baixo para cima, na ordem do pedido.
-import { bip, el, limpo, numero, semPressa } from './comum.js';
+import { bip, el, juntar, limpo, numero, semPressa } from './comum.js';
 import { CHAPA, INGREDIENTES } from './regras.js';
 
 // Cada camada do lanche, vista de lado: 100 de largura, a altura que ocupa e o desenho (de cima para baixo).
@@ -41,6 +41,7 @@ function lanche(pilha, feitos, folga = 0) {
 const figura = (t) => (INGREDIENTES[t].lado ? vasilha(t) : `<svg class="xt-fig" viewBox="0 -2 100 ${camada(t, 1, 2)[0] + 4}" aria-hidden="true">${camada(t, 1, 2)[1]}</svg>`);
 const MOTIVOS = { ninguem: 'Nenhum pedido espera isso agora. Os clientes não gostaram.', cheia: 'A chapa está cheia.', espera: 'Pronto, mas nenhum lanche chegou nessa camada ainda.' };
 const TECLAS = 'qwer';
+const DA_MAO = '1234567890-='; // na ordem do teclado; daí em diante, só no toque
 
 export class XTudo {
   constructor(casa) {
@@ -58,14 +59,18 @@ export class XTudo {
     this.q = (s) => this.painel.querySelector(s);
     this.painel.addEventListener('pointerdown', (e) => {
       const b = e.target.closest('[data-chapa], [data-t]');
+      this.noClique = false;
       if (!b || e.button) return;
+      // Quando a cozinha não cabe na tela, o dedo também rola: aí só vale o toque completo.
+      const caixa = this.painel.parentElement;
+      if (e.pointerType === 'touch' && caixa && caixa.scrollHeight > caixa.clientHeight + 6) return void (this.noClique = true);
       e.preventDefault(); // responde ao toque, sem esperar soltar
       this.usar(b);
     });
     this.painel.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (b?.dataset.a) casa.jogar(b.dataset.a);
-      else if (b && !e.detail) this.usar(b); // Enter ou espaço com o botão em foco
+      else if (b && (!e.detail || this.noClique)) this.usar(b); // Enter ou espaço com o botão em foco
     });
     this.mostrar();
   }
@@ -184,9 +189,10 @@ export class XTudo {
 
     const meus = this.meus;
     const outros = Object.keys(dono).filter((t) => !meus.includes(t));
-    const botao = (t, i) => `<button type="button" data-t="${t}"><kbd>${i + 1}</kbd>${figura(t)}<span>${INGREDIENTES[t].nome}</span>${INGREDIENTES[t].chapa ? '<em>vai na chapa</em>' : ''}</button>`;
+    const botao = (t, i) => `<button type="button" data-t="${t}">${DA_MAO[i] ? `<kbd>${DA_MAO[i]}</kbd>` : ''}${figura(t)}<span>${INGREDIENTES[t].nome}</span>${INGREDIENTES[t].chapa ? '<em>vai na chapa</em>' : ''}</button>`;
     const dosOutros = outros.length ? `<p class="xt-outros">Peça para ${Object.entries(j).filter(([id]) => outros.some((t) => dono[t] === id)).map(([id, x]) => `<span style="--c:${limpo(x.cor)}"><b>${limpo(x.nome)}</b> ${outros.filter((t) => dono[t] === id).map((t) => INGREDIENTES[t].nome.toLowerCase()).join(', ')}</span>`).join('')}</p>` : '';
     const mao = `<div>${meus.map(botao).join('')}</div>${dosOutros}`;
+    this.q('.xt-mao').classList.toggle('muitos', meus.length > 9);
     if (this.maoAtual !== mao) this.q('.xt-mao').innerHTML = this.maoAtual = mao;
     this.capa();
     this.mostrarPeca();
@@ -203,7 +209,7 @@ export class XTudo {
       : '';
     const meio =
       fase === 'jogando'
-        ? `<p><b>${limpo(Object.values(j).map((x) => x.nome).join(' e '))}</b> na cozinha.</p>`
+        ? `<p><b>${limpo(juntar(Object.values(j).map((x) => x.nome)))}</b> na cozinha.</p>`
         : fase === 'fim'
           ? `<h3>${fim.recorde ? 'Recorde da casa!' : 'A lanchonete fechou.'}</h3><p>${fim.servidos} ${fim.servidos === 1 ? 'lanche' : 'lanches'}, <b>R$ ${numero(fim.grana)}</b></p>${fim.equipe.length > 1 ? `<p class="xt-equipe">${fim.equipe.map((x) => `<i style="--c:${limpo(x.cor)}">${limpo(x.nome)}: ${x.n}</i>`).join('')}</p>` : ''}`
           : '<p>Monte cada lanche na ordem do pedido, de baixo para cima. Carne, ovo e bacon passam pela chapa, e queimam. Com mais gente, os ingredientes se dividem: um precisa pedir para o outro.</p>';
@@ -250,14 +256,16 @@ export class XTudo {
     if (!this.dentro) return false;
     const k = e.key.toLowerCase();
     const i = TECLAS.indexOf(k);
-    const b = i >= 0 ? this.q(`[data-chapa="${i}"]`) : /^[1-9]$/.test(k) ? this.q(`.xt-mao [data-t="${this.meus[k - 1]}"]`) : null;
+    const b = i >= 0 ? this.q(`[data-chapa="${i}"]`) : DA_MAO.includes(k) ? this.q(`.xt-mao [data-t="${this.meus[DA_MAO.indexOf(k)]}"]`) : null;
     if (!b) return false;
     if (desceu && !e.repeat) this.usar(b);
     return true;
   }
 
   aoFechar() {
-    if (this.dentro && Object.keys(this.e.j).length > 1) this.casa.jogar('sair');
+    if (!this.dentro || Object.keys(this.e.j).length < 2) return;
+    this.casa.jogar('sair');
+    this.casa.aviso('Você saiu da cozinha: os seus ingredientes ficaram com os outros.', 'Voltar');
   }
 
   aoSair() {

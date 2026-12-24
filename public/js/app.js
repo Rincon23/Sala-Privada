@@ -2696,8 +2696,8 @@ function renderMapa() {
     const la = gente.filter((p) => p.comodo === c.id);
     const live = la.some((p) => screenCountOf(p.id));
     const quem = la.map((p) => (p.id === state.me.id ? 'você' : p.name)).join(', ');
-    const pontos = la.slice(0, 5).map((p) => `<i data-speaker="${p.id}" style="--c:${limpo(p.color)}"></i>`).join('');
-    return `<button type="button" data-comodo="${c.id}" class="${la.length ? 'acesa' : ''}" aria-current="${c.id === state.comodo}" title="${c.nome}: ${limpo(quem) || 'vazio'}. Tem ${jogosDe(c.id).map((j) => JOGOS[j]).join(' e ')}">${icon(c.icone)}<span>${c.nome}</span><em>${pontos}${la.length > 5 ? `+${la.length - 5}` : ''}</em>${live ? '<b class="live-dot"></b>' : ''}</button>`;
+    const pontos = la.slice(0, 3).map((p) => `<i data-speaker="${p.id}" style="--c:${limpo(p.color)}"></i>`).join('');
+    return `<button type="button" data-comodo="${c.id}" class="${la.length ? 'acesa' : ''}" aria-current="${c.id === state.comodo}" title="${c.nome}: ${limpo(quem) || 'vazio'}. Tem ${jogosDe(c.id).map((j) => JOGOS[j]).join(' e ')}">${icon(c.icone)}<span>${c.nome}</span><em>${pontos}${la.length > 3 ? `+${la.length - 3}` : ''}</em>${live ? '<b class="live-dot"></b>' : ''}</button>`;
   }).join('');
   const mapa = $('#casa-mapa');
   if (mapa.dataset.html !== html) {

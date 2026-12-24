@@ -1,7 +1,7 @@
 // Cozinha: X-tudo. Os pedidos chegam, e cada pessoa cuida só de alguns ingredientes: para montar o lanche
 // na ordem é preciso conversar. A chapa é de todos, e queima. Três clientes embora, fecha a lanchonete.
 import { CHAPA, INGREDIENTES } from '../public/js/jogos/regras.js';
-import { embaralhar, entre, sortear } from './ajudas.js';
+import { embaralhar, entre, inteiro, sortear } from './ajudas.js';
 
 const RECORDES = 5;
 // O cardápio cresce conforme os lanches saem: [quantos servidos, o que entra].
@@ -52,11 +52,11 @@ export function xtudo(mesa) {
     const lado = lados.length && Math.random() < 0.55 ? sortear(lados) : null;
     const pilha = ['pao', ...embaralhar(meio), 'pao'];
     const folga = jogando().length < 2 ? 1.15 : 1;
-    const paciencia = (Math.max(17, 33 - x * 0.42) + pilha.length * 2.6 + (lado ? 2 : 0)) * 1000 * folga;
+    const paciencia = (Math.max(11, 33 - x * 0.42) + pilha.length * 2.6 + (lado ? 2 : 0)) * 1000 * folga;
     const agora = mesa.agora();
     e.pedidos.push({ id: ++serie, cor: sortear(CLIENTES.filter((c) => !e.pedidos.some((p) => p.cor === c))), pilha, feitos: 0, lado, ladoOk: !lado, chegou: agora, ate: agora + paciencia });
     const ritmo = 0.72 + jogando().length * 0.28;
-    proximo = agora + (Math.max(5, 13.5 - x * 0.24) * 1000) / ritmo;
+    proximo = agora + (Math.max(3.6, 13.5 - x * 0.24) * 1000) / ritmo;
   };
 
   const lotacao = () => Math.min(5, 2 + Math.floor(experiencia() / 6));
@@ -89,10 +89,9 @@ export function xtudo(mesa) {
   const acabar = () => {
     clearInterval(relogio);
     const nome = Object.values(e.j).map((x) => x.nome).slice(0, 4).join(', ');
-    let recorde = false;
+    const recorde = e.grana > (mesa.recordes()[0]?.pontos || 0);
     if (e.grana > 0) {
       const lista = [...mesa.recordes(), { nome, cor: Object.values(e.j)[0]?.cor || '#ffc83d', pontos: e.grana, servidos: e.servidos }].sort((a, b) => b.pontos - a.pontos).slice(0, RECORDES);
-      recorde = lista[0].nome === nome && lista[0].pontos === e.grana;
       mesa.gravarRecordes(lista);
       e.recordes = lista;
     }
@@ -165,11 +164,12 @@ export function xtudo(mesa) {
         return mesa.estado();
       }
       if (m.acao === 'chapa') {
-        const x = e.chapa[m.i];
+        const i = inteiro(m.i, 0, CHAPA.lugares - 1);
+        const x = i === null ? null : e.chapa[i];
         const quanto = x ? mesa.agora() - x.desde : 0;
         if (!x || quanto < CHAPA.pronto - 80) return;
-        if (quanto > CHAPA.queima) e.chapa[m.i] = null;
-        else if (servir(p, x.t)) e.chapa[m.i] = null;
+        if (quanto > CHAPA.queima) e.chapa[i] = null;
+        else if (servir(p, x.t)) e.chapa[i] = null;
         else return errar(p, 'espera');
         return mesa.estado();
       }

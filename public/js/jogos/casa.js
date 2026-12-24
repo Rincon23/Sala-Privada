@@ -1,18 +1,23 @@
 // Liga cada cômodo aos jogos dele: a peça que fica à vista na casa (o quadro, o cavalete, o tabuleiro…)
 // e o painel que abre a partir dela para jogar de verdade.
 import { icon } from '../icons.js';
+import { Cobrinha, GuerraDeTinta, Rastro } from './arenas.js';
 import { Batucada } from './batucada.js';
 import { limpo, semPressa } from './comum.js';
+import { Minigolfe } from './golfe.js';
 import { Golzinho } from './golzinho.js';
 import { Invasores } from './invasores.js';
 import { CincoLetras } from './letras.js';
+import { Ludo } from './ludo.js';
 import { QuatroEmLinha } from './quatro.js';
 import { Rabisco } from './rabisco.js';
 import { JOGOS, cabem, comodoDe, jogosDe } from './regras.js';
 import { Stop } from './stop.js';
+import { Damas, Xadrez } from './tabuleiro.js';
+import { Uno } from './uno.js';
 import { XTudo } from './xtudo.js';
 
-const CLASSES = { quatro: QuatroEmLinha, stop: Stop, letras: CincoLetras, rabisco: Rabisco, xtudo: XTudo, invasores: Invasores, batucada: Batucada, gol: Golzinho };
+const CLASSES = { quatro: QuatroEmLinha, stop: Stop, letras: CincoLetras, rabisco: Rabisco, xtudo: XTudo, invasores: Invasores, batucada: Batucada, gol: Golzinho, uno: Uno, ludo: Ludo, xadrez: Xadrez, damas: Damas, tinta: GuerraDeTinta, cobrinha: Cobrinha, rastro: Rastro, golfe: Minigolfe };
 
 export class Jogos {
   // app: { send, eu, gente, agora, audio, aviso, festejar, volume, aoMudar }
@@ -42,6 +47,8 @@ export class Jogos {
     };
     window.addEventListener('keydown', (e) => tecla(e, true));
     window.addEventListener('keyup', (e) => tecla(e, false));
+    // Trocou de janela com a tecla apertada: o aviso de soltar nunca chega, então solta aqui.
+    window.addEventListener('blur', () => this.aberto && this.atual.jogo.soltar?.());
     this.quadro = this.quadro.bind(this);
   }
 
@@ -144,8 +151,9 @@ export class Jogos {
 
   abrir(id) {
     const mesa = this.mesa(id);
-    if (!mesa || (this.aberto && this.atual === mesa)) return;
-    if (this.aberto) this.fechar(true);
+    if (!mesa || (this.aberto && !this.fechando && this.atual === mesa)) return;
+    if (this.aberto && !this.fechando) this.fechar(true);
+    this.fechando = false;
     const { painel } = this.el;
     this.atual = mesa;
     painel.dataset.jogo = id;
@@ -164,9 +172,11 @@ export class Jogos {
   }
 
   fechar(logo = false) {
-    if (!this.aberto) return;
-    this.atual.jogo.aoFechar?.();
+    if (!this.aberto || (this.fechando && !logo)) return;
+    if (!this.fechando) this.atual.jogo.aoFechar?.();
+    this.fechando = true;
     const some = () => {
+      this.fechando = false;
       this.el.painel.hidden = true;
       this.app.aoMudar();
     };

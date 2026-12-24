@@ -1,21 +1,23 @@
 // O que o app e o servidor precisam calcular igual: a ordem dos cômodos da casa, por onde se entra
 // neles e a física da bola do quintal. Só contas, sem página nem rede (o servidor importa este arquivo).
 
-// Cada cômodo tem um ou dois jogos; a ordem é a de quem mora ao lado de quem.
+// Cada cômodo tem dois ou três jogos; a ordem é a de quem mora ao lado de quem.
 export const COMODOS = [
-  { id: 'quarto', nome: 'Quarto', icone: 'bed', jogos: ['quatro'] },
-  { id: 'biblioteca', nome: 'Biblioteca', icone: 'books', jogos: ['stop', 'letras'] },
-  { id: 'atelie', nome: 'Ateliê', icone: 'brush', jogos: ['rabisco'] },
-  { id: 'cozinha', nome: 'Cozinha', icone: 'pot', jogos: ['xtudo'] },
-  { id: 'sala', nome: 'Sala', icone: 'sofa', jogos: ['invasores'] },
-  { id: 'estudio', nome: 'Estúdio', icone: 'music', jogos: ['batucada'] },
-  { id: 'quintal', nome: 'Quintal', icone: 'ball', jogos: ['gol'] },
+  { id: 'quarto', nome: 'Quarto', icone: 'bed', jogos: ['quatro', 'uno', 'ludo'] },
+  { id: 'biblioteca', nome: 'Biblioteca', icone: 'books', jogos: ['stop', 'letras', 'xadrez'] },
+  { id: 'atelie', nome: 'Ateliê', icone: 'brush', jogos: ['rabisco', 'tinta'] },
+  { id: 'cozinha', nome: 'Cozinha', icone: 'pot', jogos: ['xtudo', 'cobrinha'] },
+  { id: 'sala', nome: 'Sala', icone: 'sofa', jogos: ['invasores', 'damas'] },
+  { id: 'estudio', nome: 'Estúdio', icone: 'music', jogos: ['batucada', 'rastro'] },
+  { id: 'quintal', nome: 'Quintal', icone: 'ball', jogos: ['gol', 'golfe'] },
 ];
 export const JOGOS = {
   quatro: 'Quatro em linha', stop: 'STOP', letras: 'Cinco letras', rabisco: 'Rabisco', xtudo: 'X-tudo', invasores: 'Invasores', batucada: 'Batucada', gol: 'Golzinho',
+  uno: 'Uno', ludo: 'Ludo', xadrez: 'Xadrez', damas: 'Damas', tinta: 'Guerra de tinta', cobrinha: 'Cobrinha', rastro: 'Rastro', golfe: 'Minigolfe',
 };
 // Quantas pessoas jogam ao mesmo tempo. Sem limite: todo o cômodo joga junto.
-const CABEM = { quatro: '1 a 4', xtudo: '1 a 4', invasores: '1 a 4' };
+// Nos de cadeira, os pinguins completam quando falta gente.
+const CABEM = { quatro: '1 a 4', xtudo: '1 a 4', invasores: '1 a 4', xadrez: '2', damas: '2', ludo: '4', tinta: '4', uno: '2 a 6', cobrinha: '2 a 6', rastro: '2 a 6', golfe: '1 a 6' };
 export const cabem = (jogo) => CABEM[jogo] || '1 ou mais';
 export const jogosDe = (comodo) => comodoDe(comodo)?.jogos || [];
 export const ENTRADA = 'sala'; // quem chega na casa aparece aqui
@@ -180,3 +182,23 @@ export const INGREDIENTES = {
   cebola: { nome: 'Cebola' }, palha: { nome: 'Batata palha' }, molho: { nome: 'Molho' }, suco: { nome: 'Suco', lado: true }, picles: { nome: 'Picles' },
 };
 export const CHAPA = { lugares: 4, pronto: 3000, queima: 8500 };
+
+// ---------- ludo ----------
+// Cada peça guarda quantas casas já andou: -1 na base, 0 a 50 na rua, 51 a 55 na reta final e 56 chegou.
+
+export const LUDO = { fim: 56, seguras: [0, 8, 13, 21, 26, 34, 39, 47], cores: ['#35a862', '#f2b91f', '#3478e0', '#e5484d'] };
+// Em que casa da rua (0 a 51, contando da saída do verde) a peça do lugar i está; null fora da rua.
+export const naRua = (i, p) => (p >= 0 && p <= 50 ? (p + 13 * i) % 52 : null);
+
+// ---------- as arenas: cobrinha, guerra de tinta e rastro ----------
+
+export const LADOS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // cima, direita, baixo, esquerda
+export const CORES_ARENA = ['#ff5d52', '#3f9bff', '#ffc83d', '#3ecf8e', '#c58bff', '#ff8fd0'];
+// vale: quanto rende cada fruta (morango, banana, uva, kiwi, melancia e migalha). bote: derrubar alguém.
+export const COBRA = { cols: 32, lins: 20, tique: 125, dura: 120_000, vale: [1, 1, 1, 1, 4, 1], bote: 5 };
+export const RASTRO = { largura: 480, altura: 300, raio: 2, vel: 66, giro: 2.9, tique: 1000 / 30, efeito: 3500 };
+
+const [TC, TL] = [28, 17];
+const moveis = [];
+for (const [c0, l0, w, h] of [[6, 4, 3, 1], [19, 4, 3, 1], [6, 12, 3, 1], [19, 12, 3, 1], [12, 7, 1, 3], [15, 7, 1, 3], [3, 7, 1, 3], [24, 7, 1, 3]]) for (let l = 0; l < h; l++) for (let c = 0; c < w; c++) moveis.push((l0 + l) * TC + c0 + c);
+export const TINTA = { cols: TC, lins: TL, tique: 130, dura: 75_000, efeito: 5000, muros: moveis, saidas: [[1, 1, 1], [TC - 2, 1, 3], [1, TL - 2, 1], [TC - 2, TL - 2, 3]] };

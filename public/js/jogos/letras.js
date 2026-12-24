@@ -43,9 +43,12 @@ export class CincoLetras {
   }
 
   receber(msg) {
+    if (msg.ev === 'inexistente') return this.tremer(`“${msg.palavra.toUpperCase()}” não está no dicionário.`);
     if (!msg.estado) return;
     const antes = this.e;
     this.e = msg.estado;
+    // O chute só sai da linha quando o servidor aceita: se a palavra não existe, dá para corrigir.
+    if (this.e.linhas.some((l) => l.palavra === this.digitada)) this.digitada = '';
     if (this.e.linhas.length < this.vistas) {
       this.vistas = 0;
       this.digitada = '';
@@ -117,7 +120,7 @@ export class CincoLetras {
           ? `Não foi dessa vez. Era <b class="cl-certa">${limpo(this.e.palavra)}</b>.`
           : linhas.length
             ? '<i data-c="c"></i>lugar certo <i data-c="q"></i>tem, em outro lugar <i data-c="n"></i>não tem'
-            : 'Uma palavra de cinco letras, seis chutes. Todo mundo da biblioteca joga junto.';
+            : 'Seis chutes, todo mundo da biblioteca junto. Só valem palavras do dicionário.';
     this.casa.mudou();
   }
 
@@ -131,7 +134,6 @@ export class CincoLetras {
       if (this.digitada.length < 5) return this.tremer('Faltam letras.');
       if (this.e.linhas.some((l) => l.palavra === this.digitada)) return this.tremer('Esse já foi.');
       this.casa.jogar('chutar', { palavra: this.digitada });
-      this.digitada = '';
     } else if (this.digitada.length < 5) this.digitada += t;
     this.mostrar();
   }

@@ -1,6 +1,7 @@
 // Quarto: quatro em linha em cima da mesinha. Cabem até quatro cores na mesma partida (o tabuleiro
 // cresce) e o Pinguim da geladeira completa quando falta gente.
 import { bip, el, limpo } from './comum.js';
+import { Relogio } from './mesa.js';
 import { FICHAS } from './regras.js';
 
 export class QuatroEmLinha {
@@ -14,6 +15,8 @@ export class QuatroEmLinha {
       <p class="q4-recado" role="status"></p>
       <div class="jogo-botoes"><button class="btn" type="button" data-a="comecar"></button><button class="btn" type="button" data-a="sentar">Sentar</button><button class="btn secondary" type="button" data-a="pinguim"></button><button class="btn secondary" type="button" data-a="levantar">Levantar</button></div>
     </div>`);
+    this.relogio = new Relogio(casa);
+    this.painel.querySelector('.q4-recado').after(this.relogio.el);
     this.painel.addEventListener('click', (e) => {
       const a = e.target.closest('[data-a]');
       if (a) return casa.jogar(a.dataset.a, a.dataset.lado ? { lado: Number(a.dataset.lado) } : {});
@@ -116,6 +119,7 @@ export class QuatroEmLinha {
       }
     }
     this.mostrarMesa(fase, venceu);
+    this.relogio.mostrar(fase === 'jogando' ? this.e.ate : 0, 30_000);
     this.casa.mudou();
   }
 
@@ -160,7 +164,7 @@ export class QuatroEmLinha {
     };
     const parado = fase !== 'jogando';
     botao('comecar', parado && lado >= 0 && sentados > 1, fase === 'fim' ? 'Jogar de novo' : `Começar com ${sentados}`);
-    botao('sentar', lado < 0 && (sentados < 4 || pinguim), fase === 'jogando' ? 'Sentar para a próxima' : 'Sentar');
+    botao('sentar', lado < 0 && (sentados < 4 || pinguim), fase !== 'jogando' ? 'Sentar' : sentados < 4 ? 'Sentar para a próxima' : 'Entrar no lugar do Pinguim');
     botao('pinguim', pinguim ? lado >= 0 && parado : parado && sentados < 4, pinguim ? 'Dispensar o Pinguim' : lado < 0 && !sentados ? 'Jogar com o Pinguim' : 'Chamar o Pinguim');
     botao('levantar', lado >= 0);
   }
