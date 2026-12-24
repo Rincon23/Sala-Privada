@@ -2848,12 +2848,15 @@ wss.on('connection', (ws, req) => {
     }
     if (!msg || typeof msg.type !== 'string') return;
     if (msg.type === 'ping') return send(ws, { type: 'pong', t0: msg.t0, ts: Date.now() });
-    if (msg.type === 'join') return handleJoin(ws, msg);
     const p = participants.get(ws.pid);
     const handler = Object.hasOwn(handlers, msg.type) ? handlers[msg.type] : null;
-    if (!p || p.ws !== ws || !handler) return;
-    Promise.resolve(handler(p, msg, ws)).catch((err) => {
-      log('ERRO', who(p), `falhou ao tratar "${msg.type}": ${err.message}`, 'se repetir, guarde este trecho do log para análise');
+    // Dentro de uma função async, um erro em qualquer ponto vira só uma linha no log, nunca a queda do servidor.
+    const tratar = async () => {
+      if (msg.type === 'join') return handleJoin(ws, msg);
+      if (p && p.ws === ws && handler) return handler(p, msg, ws);
+    };
+    tratar().catch((err) => {
+      log('ERRO', p ? who(p) : 'conexão', `falhou ao tratar "${msg.type}": ${err.message}`, 'se repetir, guarde este trecho do log para análise');
     });
   });
   ws.on('close', () => onSocketClose(ws));

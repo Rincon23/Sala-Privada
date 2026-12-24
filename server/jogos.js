@@ -4,7 +4,7 @@
 // (ou mais) na mesma partida. Tudo fica na memória e some quando a casa esvazia
 // (menos os recordes do fliperama e do X-tudo, que ficam no canal).
 import { ARENA, BOLA, CAMPO, INSTRUMENTOS, PASSOS, bolaEm, cair, golDe, jogosDe, linhaDe4, tabuleiroPara } from '../public/js/jogos/regras.js';
-import { PINGUIM, embaralhar, entre, inteiro, semAcento } from './ajudas.js';
+import { PINGUIM, embaralhar, entre, inteiro, semAcento, sortear } from './ajudas.js';
 import { CINCO, RITMOS } from './palavras.js';
 import { rabisco } from './rabisco.js';
 import { stop } from './stop.js';
