@@ -2358,6 +2358,8 @@ function bindPersonMenu() {
       const el = e.target.closest(PERSON_TARGETS);
       const p = el && personAt(el);
       if (!p) return;
+      // Boneco parado na frente do nome de um jogo: quem tocou ali quer o jogo (a sala abre).
+      if (el.matches('.boneco') && document.elementsFromPoint(e.clientX, e.clientY).some((x) => x.closest('.peca-etiqueta'))) return;
       e.preventDefault();
       e.stopPropagation();
       if (Date.now() - pressedAt > HOLD_MS) return;

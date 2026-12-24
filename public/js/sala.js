@@ -161,6 +161,14 @@ export class Sala {
   ligar() {
     this.raiz.addEventListener('pointerdown', (e) => (this.toque = { x: e.clientX, y: e.clientY }));
     this.raiz.addEventListener('click', (e) => {
+      // Um boneco parado na frente do nome de um jogo não pode impedir ninguém de abrir o jogo.
+      if (e.target.closest('.b-cabeca')) {
+        const nome = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.closest('.peca-etiqueta'));
+        if (nome) {
+          e.stopPropagation(); // senão este mesmo toque conta como "fora do painel" e fecha o jogo
+          return nome.closest('.peca-etiqueta').click();
+        }
+      }
       if (e.target.closest('button, a, input, .boneco, .sala-peca, .jogo, .telao, .casa-barra')) return;
       // Arrastou o dedo ou o mouse: não é um "vá para lá".
       if (this.toque && Math.hypot(e.clientX - this.toque.x, e.clientY - this.toque.y) > 10) return;
