@@ -141,7 +141,7 @@
           <button class="sala-porta esquerda" type="button"></button>
           <button class="sala-porta direita" type="button"></button>
           <p class="sala-dica" id="sala-dica" hidden><span>Clique no chão para andar. Pelas portas você muda de cômodo, e só quem está no mesmo se ouve. <span class="so-teclado"><kbd>Espaço</kbd> pula, <kbd>1</kbd> a <kbd>6</kbd> reagem.</span></span><button class="icon-btn sm" type="button" id="sala-dica-x" aria-label="Entendi" data-icon="x"></button></p>
-          <div class="sala-botoes"><button class="distancia" id="btn-distancia" type="button" aria-pressed="true"></button><span class="sala-jogar" id="sala-jogar"></span></div>
+          <div class="sala-botoes"><button class="distancia" id="btn-distancia" type="button" aria-pressed="true"></button><button class="distancia" id="btn-casa-toda" type="button" aria-pressed="false"></button><span class="sala-jogar" id="sala-jogar"></span></div>
           <div class="casa-barra">
             <button class="icon-btn" id="btn-chamar" type="button" title="Campainha: chamar quem está nos outros cômodos" aria-label="Campainha: chamar quem está nos outros cômodos" data-icon="bell"></button>
             <nav class="casa-mapa" id="casa-mapa" aria-label="Cômodos da casa"></nav>
@@ -170,6 +170,7 @@
         <nav class="tabs" role="tablist">
           <button class="tab" data-tab="people" role="tab" type="button"><span data-icon="users"></span>Pessoas <span class="count" id="people-count">0</span></button>
           <button class="tab" data-tab="music" role="tab" type="button"><span data-icon="tvplay"></span>Vídeo</button>
+          <button class="tab" data-tab="games" id="tab-games" role="tab" type="button" hidden><span data-icon="gamepad"></span>Jogos</button>
           <button class="tab" data-tab="chat" id="tab-chat" role="tab" type="button" hidden><span data-icon="chat"></span>Chat <span class="badge" id="chat-badge" hidden></span></button>
         </nav>
 
@@ -198,6 +199,8 @@
           <ul class="queue" id="queue"></ul>
           <p class="hint" id="queue-empty">A fila está vazia.</p>
         </div>
+
+        <div class="panel jl" data-panel="games" id="jogos-lista"></div>
 
         <div class="panel chat" data-panel="chat">
           <div class="chat-view" id="voice-chat"></div>

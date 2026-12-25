@@ -231,12 +231,13 @@ export class Sala {
   // ---------- cômodos ----------
 
   // Troca o cômodo à vista. A câmera escorrega para o lado, como numa casa de bonecas cortada ao meio.
-  entrarNoComodo(id) {
+  // caindo: veio teleportado, então aparece no lugar em vez de entrar andando pela porta.
+  entrarNoComodo(id, caindo = false) {
     if (!PLANTAS[id] || id === this.comodo) return;
     const sinal = Math.sign(indiceDe(id) - indiceDe(this.comodo));
     const de = this.comodo;
     this.comodo = id;
-    this.passagem = this.visivel && !semPressa() && this.cena?.ok ? { de, sinal, t: 0 } : null;
+    this.passagem = this.visivel && !semPressa() && this.cena?.ok ? { de, sinal, caindo, t: 0 } : null;
     this.rolaDe = this.rola;
     this.rola = 0;
     this.capaDe = undefined;
@@ -268,7 +269,7 @@ export class Sala {
     if (!b || !v || this.passagem) return;
     const pos = { x: lado * PORTA.x, z: PORTA.z, seat: -1 };
     this.mudar(b, pos);
-    b.aoChegar = () => this.ctx.mudarComodo(v.id, true);
+    b.aoChegar = () => this.ctx.mudarComodo(v.id);
     // Longe da porta, um corridinha: ninguém quer esperar o boneco atravessar o cômodo todo.
     b.pressa = 1.75;
   }
@@ -276,6 +277,16 @@ export class Sala {
   // Onde aparece quem entra: do lado de dentro da porta, se veio andando do vizinho.
   static lugarNaPorta(sinal, ocupados) {
     const opcoes = [[4.1, -2.3], [3.5, -2.1], [4.2, -1.7], [3.6, -1.6], [3.0, -1.9]].map(([x, z]) => ({ x: -sinal * x, z, seat: -1 }));
+    return opcoes.find((o) => ocupados.every((p) => Math.hypot(p.x - o.x, p.z - o.z) > 0.6)) || opcoes[0];
+  }
+
+  // Onde aparece quem veio pela aba Jogos: no chão livre mais perto da frente do jogo.
+  static lugarDoJogo(comodo, jogo, ocupados) {
+    const { x0, x1, z } = PLANTAS[comodo].pecas[jogo];
+    const opcoes = [0, 0.8, -0.8, 1.6, -1.6].map((lado) => {
+      const [x, zz] = ponto(...celulaLivre(comodo, (x0 + x1) / 2 + lado, z + 0.9));
+      return { x, z: zz, seat: -1 };
+    });
     return opcoes.find((o) => ocupados.every((p) => Math.hypot(p.x - o.x, p.z - o.z) > 0.6)) || opcoes[0];
   }
 
@@ -381,7 +392,7 @@ export class Sala {
       olhaPara: null, trocaOlhar: 0,
     };
     el.style.setProperty('--pisca', `${-Math.random() * 5}s`);
-    if (this.passagem && p.id === this.ctx.euId()) {
+    if (this.passagem && !this.passagem.caindo && p.id === this.ctx.euId()) {
       // Eu passando pela porta: já entro andando, sem cair do teto.
       b.ar = 0;
       b.vida = 1;
@@ -520,7 +531,7 @@ export class Sala {
     b.aoChegar = null;
     // Encostou na porta indo para fora: passa.
     if (Math.abs(b.x) > 4.8 && Math.abs(b.z - PORTA.z) < PORTA.meia && dx * b.x > 0 && this.vizinho(Math.sign(dx))) {
-      if (!this.passagem) this.ctx.mudarComodo(this.vizinho(Math.sign(dx)).id, true);
+      if (!this.passagem) this.ctx.mudarComodo(this.vizinho(Math.sign(dx)).id);
       return true;
     }
     if (b.y > 0 || !livre(b.comodo, b.x, b.z, 0.16)) {

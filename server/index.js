@@ -242,6 +242,7 @@ function publicParticipant(p) {
     comodo: p.comodo || null,
     micOn: p.micOn,
     deafened: p.deafened,
+    casaToda: !!p.casaToda,
     connecting: !!p.connecting,
     online: p.online,
     joinedAt: p.joinedAt,
@@ -405,6 +406,7 @@ function handleJoin(ws, msg) {
   p.device = ws.device?.replace('Chrome/Brave', browser);
   p.micOn = !!msg.micOn && !user.muted;
   p.deafened = !!msg.deafened;
+  p.casaToda = !!msg.casaToda;
   p.appNovo = msg.version === APP_VERSION;
   ws.pid = p.id;
 
@@ -1446,12 +1448,14 @@ function sweepUploads() {
   }
 }
 
-// Só dá para receber o que é transmitido na mesma sala de voz e, numa casa, no mesmo cômodo.
+// Só dá para receber o que é transmitido na mesma sala de voz e, numa casa, no mesmo cômodo. Quem liga "Ouvir a
+// casa toda" recebe também a voz (e só a voz) dos outros cômodos, e todo mundo vê isso na lista de pessoas.
 function sameVoice(p, trackName) {
   const s = streams.get(String(trackName || '').split(':')[0]);
   if (!s) return true; // já acabou: o Cloudflare responde que não existe
   const dono = participants.get(s.ownerId);
-  return !!p.voice && !!dono && lugarDe(dono) === lugarDe(p);
+  if (!p.voice || !dono) return false;
+  return lugarDe(dono) === lugarDe(p) || (s.kind === 'mic' && !!p.casaToda && !!p.comodo && dono.voice === p.voice);
 }
 
 // Um palco vira casa (todo mundo aparece na sala) ou uma casa vira palco. O vídeo que tocava vai junto.
@@ -1488,6 +1492,7 @@ const handlers = {
   update(p, msg) {
     if (typeof msg.micOn === 'boolean') p.micOn = msg.micOn && !users.get(p.userId)?.muted;
     if (typeof msg.deafened === 'boolean') p.deafened = msg.deafened;
+    if (typeof msg.casaToda === 'boolean') p.casaToda = msg.casaToda;
     if (!p.micOn) p.speaking = false;
     // O nome é o da conta: trocar aqui troca para sempre.
     const name = msg.name !== undefined && cleanName(msg.name);

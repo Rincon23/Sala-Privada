@@ -7,7 +7,7 @@ import { Fachada } from './fachada.js';
 import { icon } from './icons.js';
 import { Jogos } from './jogos/casa.js';
 import { limpo } from './jogos/comum.js';
-import { COMODOS, ENTRADA, JOGOS, comodoDe, indiceDe, jogosDe } from './jogos/regras.js';
+import { COMODOS, ENTRADA, JOGOS, cabem, comodoDe, indiceDe, jogosDe } from './jogos/regras.js';
 import { MusicPlayer, playlistVideos } from './music.js';
 import { avisoDoNavegador, navegador } from './navegador.js';
 import { RtcApi, SfuConnection } from './rtc.js';
@@ -57,6 +57,7 @@ const settings = {
   autoWatch: store.get('autoWatch', true),
   clima: store.get('clima', 'auto'), // as cores para mim; numa sala de voz vale o clima que escolheram lá
   distancia: store.get('distancia', false), // na casa, quem está longe no cômodo chega mais baixo
+  casaToda: store.get('casaToda', false), // na casa, ouvir também quem está nos outros cômodos
   dePerto: store.get('dePerto', true), // tela compartilhada na casa: a câmera chega perto do telão
   jogosVol: store.get('jogosVol', 60),
   ambiente: store.get('ambiente', false),
@@ -473,6 +474,7 @@ function connect() {
       type: 'join',
       micOn: state.micOn,
       deafened: state.deafened,
+      casaToda: settings.casaToda,
       resume: state.me,
       version: state.config?.version,
       browser: navegador.nome, // o endereço do navegador é igual no Chrome e no Brave
@@ -570,7 +572,8 @@ function onMessage(msg) {
       }
       state.participants.set(p.id, p);
       jogos?.gente();
-      if (prev && prev.name !== p.name) applyVolumes();
+      if (prev && (prev.name !== p.name || prev.comodo !== p.comodo)) applyVolumes();
+      if (prev && p.casaToda && !prev.casaToda && p.id !== state.me?.id && p.voice === state.voice && state.comodo) toast(`${p.name} está ouvindo a casa toda.`, { timeout: 4000 });
       reconcile();
       return renderAll();
     }
@@ -961,19 +964,27 @@ function inMyVoice(pid) {
   return !!state.voice && lugarDe(state.participants.get(pid)) === meuLugar();
 }
 
+// Quem eu ouço: o meu cômodo e, com "Ouvir a casa toda" ligado, os outros também. Câmeras e telas continuam
+// sendo só do cômodo.
+function ouco(pid) {
+  return inMyVoice(pid) || (settings.casaToda && !!state.comodo && state.participants.get(pid)?.voice === state.voice);
+}
+
 function setMyVoice(id) {
   const me = state.participants.get(state.me.id);
   if (me) Object.assign(me, { voice: id, comodo: state.comodo });
 }
 
 // Passa para outro cômodo. Muda aqui na hora (o som de quem ficou para trás para já) e avisa o servidor.
-function mudarComodo(id) {
+// jogo: quem veio por causa de um aparece na frente dele, e não na porta.
+function mudarComodo(id, { jogo } = {}) {
   if (!state.comodo || !comodoDe(id)) return;
   if (state.view !== state.voice) showView(state.voice);
   if (id === state.comodo) return;
   const sinal = Math.sign(indiceDe(id) - indiceDe(state.comodo));
   const la = [...state.participants.values()].filter((p) => p.voice === state.voice && p.comodo === id && p.pos);
-  const pos = Sala.lugarNaPorta(sinal, la.map((p) => p.pos));
+  const ocupados = la.map((p) => p.pos);
+  const pos = jogo ? Sala.lugarDoJogo(id, jogo, ocupados) : Sala.lugarNaPorta(sinal, ocupados);
   stopSounds();
   state.comodo = id;
   state.watching.clear();
@@ -981,12 +992,26 @@ function mudarComodo(id) {
   Object.assign(state.participants.get(state.me.id), { comodo: id, pos });
   send({ type: 'casa:comodo', comodo: id, x: pos.x, z: pos.z });
   sound('porta');
-  sala?.entrarNoComodo(id);
+  sala?.entrarNoComodo(id, !!jogo);
   jogos?.entrar(id);
   syncMusic();
   reconcile();
   renderAll();
   applyVolumes();
+}
+
+// Da aba Jogos: teleporta para o cômodo do jogo e já abre a partida.
+let viagem = 0;
+function irAoJogo(id) {
+  const c = COMODOS.find((k) => k.jogos.includes(id));
+  if (!state.comodo || !c) return;
+  const esta = ++viagem;
+  const longe = c.id !== state.comodo;
+  mudarComodo(c.id, { jogo: id });
+  const abrir = () => esta === viagem && state.comodo === c.id && naSala() && jogos?.abrir(id);
+  // A câmera passa primeiro, para dar tempo de ver em que cômodo a gente foi parar.
+  if (longe) setTimeout(abrir, 750);
+  else abrir();
 }
 
 // O canal em que estou virou casa ou virou palco (um admin trocou o tipo): acompanha, sem sair da chamada.
@@ -1647,7 +1672,7 @@ function unwatch(id) {
 function wantedStreams() {
   const list = [];
   for (const s of state.streams.values()) {
-    if (s.ownerId === state.me?.id || !inMyVoice(s.ownerId)) continue;
+    if (s.ownerId === state.me?.id || !(s.kind === 'mic' ? ouco(s.ownerId) : inMyVoice(s.ownerId))) continue;
     if (s.kind === 'screen' && !state.watching.has(s.id)) continue;
     list.push(s);
   }
@@ -1775,9 +1800,12 @@ function volumeFor(pid) {
   return store.get(`vol:${name}`, 100) / 100;
 }
 
+const OUTRO_COMODO = 0.35; // o som por distância de quem está atrás de uma parede
+
 // O volume que escolhi para a pessoa e, com o som por distância ligado, o quanto ela está perto de mim na sala.
 function heardVolume(pid) {
-  return volumeFor(pid) * (settings.distancia && naSala() ? sala.vozDe(pid) : 1);
+  const chega = !settings.distancia || !naSala() ? 1 : inMyVoice(pid) ? sala.vozDe(pid) : OUTRO_COMODO;
+  return volumeFor(pid) * chega;
 }
 
 function applyVolumes() {
@@ -2233,9 +2261,10 @@ function renderPeople() {
       const doing = [hasCam && 'câmera ligada', screens && `${screens} ${screens > 1 ? 'telas' : 'tela'} ao vivo`].filter(Boolean).join(' · ');
       status = `Em ${where.name} · ${p.connecting ? 'conectando a voz…' : doing || (p.deafened ? 'sem ouvir' : p.micOn ? 'na call' : 'mutado')}`;
     }
+    if (where && p.casaToda && p.comodo && !p.deafened) status += ' · ouvindo a casa toda';
     if (p.muted) status += ' · mutado por um admin';
     const icons = where
-      ? [p.connecting && DOTS, !p.micOn && icon('mic-off', 'bad'), p.deafened && icon('headphones-off', 'bad'), hasCam && icon('video'), screens && icon('monitor')]
+      ? [p.connecting && DOTS, !p.micOn && icon('mic-off', 'bad'), p.deafened && icon('headphones-off', 'bad'), p.casaToda && p.comodo && !p.deafened && icon('ear'), hasCam && icon('video'), screens && icon('monitor')]
           .filter(Boolean)
           .join('')
       : '';
@@ -2668,6 +2697,9 @@ function renderCena() {
   $('#btn-distancia').innerHTML = `${icon('ear')}<span>Som por distância</span>`;
   $('#btn-distancia').setAttribute('aria-pressed', String(settings.distancia));
   $('#btn-distancia').title = settings.distancia ? 'Ligado: quem está longe chega mais baixo' : 'Desligado: todo mundo do cômodo no mesmo volume';
+  $('#btn-casa-toda').innerHTML = `${icon('house')}<span>Ouvir a casa toda</span>`;
+  $('#btn-casa-toda').setAttribute('aria-pressed', String(settings.casaToda));
+  $('#btn-casa-toda').title = settings.casaToda ? 'Ligado: você ouve todos os cômodos' : 'Desligado: você só ouve o seu cômodo';
   const tela = !!telaNoTelao();
   const perto = settings.dePerto && (tela || (tvNaSala() && !!state.tvDePerto));
   $('#sala').classList.toggle('de-perto', on && perto);
@@ -2689,6 +2721,36 @@ function renderCena() {
     renderMapa();
   }
   renderClima();
+  renderJogos();
+}
+
+// Troca o miolo só quando mudou, sem tirar o foco do botão em que a pessoa estava.
+function repintar(caixa, html, chave) {
+  if (caixa.dataset.html === html) return;
+  const foco = caixa.contains(document.activeElement) && document.activeElement.dataset[chave];
+  caixa.dataset.html = html;
+  caixa.innerHTML = html;
+  if (foco) $(`[data-${chave}="${foco}"]`, caixa)?.focus();
+}
+
+// A aba Jogos: todos os jogos da casa, por cômodo. Só existe para quem está numa casa.
+function renderJogos() {
+  $('#tab-games').hidden = !state.comodo;
+  if (!state.comodo) {
+    if (state.tab === 'games') setTab('people');
+    return;
+  }
+  const gente = sortedParticipants().filter((p) => p.voice === state.voice);
+  const aberto = jogos?.aberto && naSala() ? jogos.atual.id : null;
+  repintar(
+    $('#jogos-lista'),
+    COMODOS.map((c) => {
+      const la = gente.filter((p) => p.comodo === c.id).map((p) => (p.id === state.me.id ? 'você' : p.name));
+      const botoes = c.jogos.map((j) => `<button type="button" data-vai="${j}" aria-current="${j === aberto}" title="${c.id === state.comodo ? 'Abrir' : `Ir para ${c.nome} e abrir`} ${JOGOS[j]}"><span>${JOGOS[j]}</span><em title="Quantos jogam">${icon('users')}${cabem(j).replace(' a ', '–').replace(' ou mais', '+')}</em></button>`);
+      return `<section class="${c.id === state.comodo ? 'aqui' : ''}"><h3>${icon(c.icone)}${c.nome}<small>${limpo(la.join(', '))}</small></h3><div>${botoes.join('')}</div></section>`;
+    }).join(''),
+    'vai',
+  );
 }
 
 // A planta da casa: em que cômodo está cada um. Clicar leva para lá.
@@ -2702,12 +2764,7 @@ function renderMapa() {
     return `<button type="button" data-comodo="${c.id}" class="${la.length ? 'acesa' : ''}" aria-current="${c.id === state.comodo}" title="${c.nome}: ${limpo(quem) || 'vazio'}. Tem ${jogosDe(c.id).map((j) => JOGOS[j]).join(' e ')}">${icon(c.icone)}<span>${c.nome}</span><em>${pontos}${la.length > 3 ? `+${la.length - 3}` : ''}</em>${live ? '<b class="live-dot"></b>' : ''}</button>`;
   }).join('');
   const mapa = $('#casa-mapa');
-  if (mapa.dataset.html !== html) {
-    const foco = document.activeElement?.closest?.('#casa-mapa [data-comodo]')?.dataset.comodo;
-    mapa.dataset.html = html;
-    mapa.innerHTML = html;
-    if (foco) $(`[data-comodo="${foco}"]`, mapa)?.focus();
-  }
+  repintar(mapa, html, 'comodo');
   // Onde o mapa não cabe inteiro, o cômodo atual fica à vista.
   if (mapa.dataset.em !== state.comodo) {
     mapa.dataset.em = state.comodo || '';
@@ -2816,6 +2873,10 @@ function bindSala() {
     const b = e.target.closest('[data-comodo]');
     if (b) mudarComodo(b.dataset.comodo);
   });
+  $('#jogos-lista').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-vai]');
+    if (b) irAoJogo(b.dataset.vai);
+  });
   $$('.sala-porta').forEach((el, i) => el.addEventListener('click', () => sala?.sairPelaPorta(i ? 1 : -1)));
   $('#btn-chamar').addEventListener('click', chamarTodos);
   $('#btn-perto').addEventListener('click', mudarPerto);
@@ -2827,6 +2888,15 @@ function bindSala() {
     applyVolumes();
     if (settings.distancia) sala?.mostrarAlcance();
     toast(settings.distancia ? 'Perto, a voz chega inteira; no outro canto do cômodo, baixinha.' : 'Todo mundo do cômodo no mesmo volume.', { timeout: 4000 });
+  });
+  $('#btn-casa-toda').addEventListener('click', () => {
+    settings.casaToda = !settings.casaToda;
+    store.set('casaToda', settings.casaToda);
+    send({ type: 'update', casaToda: settings.casaToda });
+    reconcile();
+    renderCena();
+    applyVolumes();
+    toast(settings.casaToda ? 'Agora você ouve todos os cômodos. Quem está neles só ouve você se ligar isso também.' : 'Agora você só ouve o seu cômodo.', { timeout: 5000 });
   });
   const openVideoTab = () => {
     $('#room').classList.remove('side-hidden');

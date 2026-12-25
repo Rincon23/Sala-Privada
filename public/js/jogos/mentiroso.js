@@ -1,5 +1,6 @@
 // Sala: Mentiroso, no balcão do bar. Blefe no estilo do Liar's Bar: baixe cartas viradas, jure que são da mesa
-// e torça para ninguém duvidar. Quem erra puxa o gatilho, e a arma é de brinquedo: sai uma bandeirinha.
+// e torça para ninguém duvidar. Quem erra puxa o gatilho: uma das seis câmaras tem bala.
+import { prepararArma, tocarArma } from './arma.js';
 import { carta, emVolta, fotoDe, gritar, lugar, minhaMao, nomeDaCarta, torto, verso, voar } from './cartas.js';
 import { bip, el, limpo, semPressa, troca } from './comum.js';
 import { Mesa, Relogio } from './mesa.js';
@@ -25,6 +26,9 @@ const REVOLVER = `<svg viewBox="0 0 300 170" aria-hidden="true"><g stroke="#1718
   <path d="M18 42h112v30H18c-4 0-6-2-6-6V48c0-4 2-6 6-6Z" fill="#aab2bf"/><path d="M22 42l4-10h10l2 10Z" fill="#7d8592"/><path d="M30 72h96v12H40c-6 0-10-4-10-12Z" fill="#7d8592"/>
   <path d="M126 34h72c14 0 22 10 20 24l-6 38h-86Z" fill="#8f98a6"/><path d="M200 34l16-16c6-4 12 2 8 8l-10 16Z" fill="#7d8592"/></g>
   <g class="mt-gira"><rect x="134" y="42" width="56" height="48" rx="9" fill="#c6ccd6" stroke="#17181d" stroke-width="4"/><g class="mt-riscos" stroke="#7d8592" stroke-width="5" stroke-linecap="round"><path d="M146 50v32M162 50v32M178 50v32"/></g></g></svg>`;
+
+// O clarão na boca do cano e a fumaça que sobe depois.
+const DISPARO = `<svg class="mt-clarao" viewBox="0 0 200 160" aria-hidden="true"><path d="M200 80 150 97 160 132 118 106 84 158 82 103 26 128 60 89 0 80 60 71 26 32 82 57 84 2 118 54 160 28 150 63Z" fill="#ff9a2e"/><path d="M200 80 146 90 148 110 112 95 84 122 82 93 46 104 70 85 28 80 70 75 46 56 82 67 84 38 112 65 148 50 146 70Z" fill="#ffd866"/><ellipse cx="138" cy="80" rx="56" ry="13" fill="#fffbe8"/></svg><span class="mt-fumaca">${'<i></i>'.repeat(6)}</span>`;
 
 export class Mentiroso {
   constructor(casa) {
@@ -126,6 +130,7 @@ export class Mentiroso {
     if (e.fase === 'mesa' && antes.fase !== 'mesa') this.mao = [];
     if (!this.minhaVez) this.marcadas.clear();
     this.mostrar();
+    if (aberto && e.passo === 'gatilho') for (const qual of ['disparo', 'emFalso']) prepararArma(som, qual);
     if (nova && aberto) {
       if (j.deu) for (let k = 0; k < 4; k++) bip(som, 520, 0.04, { ate: 260, tipo: 'triangle', vol: 0.07, atraso: k * 0.08 });
       else if ('duvidou' in j) {
@@ -155,13 +160,11 @@ export class Mentiroso {
 
   tiro(bang, som) {
     if (!bang) {
-      bip(som, 1300, 0.03, { ate: 700, vol: 0.07 });
-      bip(som, 900, 0.03, { ate: 500, vol: 0.05, atraso: 0.07 });
+      tocarArma(som, 'emFalso');
       return;
     }
-    bip(som, 180, 0.4, { ate: 35, tipo: 'sawtooth', vol: 0.24 });
-    bip(som, 900, 0.12, { ate: 90, tipo: 'square', vol: 0.12 });
-    if (!semPressa()) this.q('.mc-mesa').animate([{ translate: '0 0' }, { translate: '-8px 4px' }, { translate: '7px -5px' }, { translate: '-4px 3px' }, { translate: '0 0' }], { duration: 320 });
+    tocarArma(som, 'disparo');
+    if (!semPressa()) this.q('.mc-mesa').animate([{ translate: '0 0' }, { translate: '13px -7px' }, { translate: '-9px 6px' }, { translate: '6px -4px' }, { translate: '-3px 2px' }, { translate: '0 0' }], { duration: 380 });
   }
 
   mostrarMao() {
@@ -218,7 +221,7 @@ export class Mentiroso {
       troca(this.q('.mt-monte'), monte.join(''));
     }
 
-    // O palco: as cartas viram uma por uma e, depois, o revólver de brinquedo.
+    // O palco: as cartas viram uma por uma e, depois, o revólver.
     const palco = this.q('.mt-palco');
     palco.hidden = !['vira', 'gatilho', 'tiro'].includes(e.passo);
     palco.dataset.passo = e.passo;
@@ -230,7 +233,7 @@ export class Mentiroso {
       const camara = e.passo === 'tiro' ? e.tiros[i] - 1 : e.tiros[i];
       const resta = TAMBOR - camara;
       const texto = e.passo === 'gatilho' ? `${this.mesa.nomeDe(e, i)}: 1 chance em ${resta}` : bang ? `${this.mesa.nomeDe(e, i)} está fora!` : 'Clique… escapou!';
-      troca(palco, `<div class="mt-arma ${e.passo === 'tiro' ? (bang ? 'bang' : 'clique') : 'espera'}">${REVOLVER}${bang ? '<span class="mt-bandeira">BANG!</span>' : ''}</div><strong class="${bang ? 'mentiu' : e.passo === 'tiro' ? 'verdade' : ''}">${limpo(texto)}</strong>`);
+      troca(palco, `<div class="mt-arma ${e.passo === 'tiro' ? (bang ? 'bang' : 'clique') : 'espera'}">${REVOLVER}${bang ? DISPARO : ''}</div><strong class="${bang ? 'mentiu' : e.passo === 'tiro' ? 'verdade' : ''}">${limpo(texto)}</strong>`);
     }
 
     this.mostrarMao();
@@ -262,7 +265,7 @@ export class Mentiroso {
     const nome = (i) => this.mesa.nomeDe(e, i);
     if (e.passo === 'vira') return `${nome(e.vira.por)} chamou ${e.vira.de === lado ? 'você' : nome(e.vira.de)} de mentiroso.`;
     if (e.passo === 'gatilho') return this.meuGatilho ? 'Agora é com você. Respire fundo.' : `${nome(e.gatilho.i)} vai puxar o gatilho.`;
-    if (e.passo === 'tiro') return e.gatilho.bang ? 'Saiu a bandeirinha.' : 'Não foi desta vez.';
+    if (e.passo === 'tiro') return e.gatilho.bang ? 'Essa câmara tinha bala.' : 'Não foi desta vez.';
     const disse = e.ultima ? `${nome(e.ultima.i)} jogou ${e.ultima.n === 1 ? 'uma carta e jurou que é' : `${e.ultima.n} cartas e jurou que são`} ${e.ultima.n === 1 ? UM[e.carta] : VARIOS[e.carta]}. ` : '';
     if (lado >= 0 && e.fora.includes(lado)) return `Você está fora. ${disse}Vez de ${e.j[e.vez]?.nome}.`;
     if (!this.minhaVez) return `${disse}Vez de ${e.j[e.vez]?.nome}.`;

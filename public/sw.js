@@ -17,6 +17,7 @@ const SHELL = [
   '/v/__VERSAO__/js/icons.js',
   '/v/__VERSAO__/js/jogos/batucada.js',
   '/v/__VERSAO__/js/jogos/casa.js',
+  '/v/__VERSAO__/js/jogos/arma.js',
   '/v/__VERSAO__/js/jogos/cartas.js',
   '/v/__VERSAO__/js/jogos/comum.js',
   '/v/__VERSAO__/js/jogos/golzinho.js',

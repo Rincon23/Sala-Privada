@@ -1,7 +1,7 @@
 // Sala, no balcão do bar: Mentiroso, de 2 a 4. É o jogo de blefe no estilo do Liar's Bar.
 // Cada rodada pede uma carta (ás, rei ou dama). Na sua vez você baixa de 1 a 3 cartas viradas e jura que são todas
 // dela (o coringa sempre serve), ou chama de mentiroso quem jogou antes. As cartas viram, e quem errou puxa o
-// gatilho: um tambor de seis com uma bala de festim. Saiu a bandeirinha BANG, está fora. O último de pé ganha.
+// gatilho: um tambor de seis com uma bala. Se ela sair, está fora. O último de pé ganha.
 import { cadeiras, embaralhar, inteiro, sortear } from './ajudas.js';
 
 const VEZ_MS = 30_000;
