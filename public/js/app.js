@@ -6,8 +6,8 @@ import { explain } from './explain.js';
 import { Fachada } from './fachada.js';
 import { icon } from './icons.js';
 import { Jogos } from './jogos/casa.js';
-import { limpo } from './jogos/comum.js';
-import { COMODOS, ENTRADA, JOGOS, cabem, comodoDe, indiceDe, jogosDe } from './jogos/regras.js';
+import { juntar, limpo } from './jogos/comum.js';
+import { COMODOS, ENTRADA, JEITOS, JOGOS, cabem, comodoDe, indiceDe } from './jogos/regras.js';
 import { MusicPlayer, playlistVideos } from './music.js';
 import { avisoDoNavegador, navegador } from './navegador.js';
 import { RtcApi, SfuConnection } from './rtc.js';
@@ -91,7 +91,7 @@ const state = {
   tileOrder: null, // a ordem que a pessoa arrastou no palco (null = a de sempre: telas e depois quem chegou antes)
   dm: false, // vendo as conversas privadas (em vez de um servidor)
   videoOnStage: false, // o vídeo do YouTube virou um quadro do palco
-  videoNoPainel: false, // na casa, o vídeo passa na TV; aqui a pessoa pediu para ver no painel
+  videoNoPainel: false, // na casa, o vídeo passa na tela do cômodo; aqui a pessoa pediu para ver no painel
   dmView: null, // a conversa privada aberta
   tab: 'people',
   unread: 0,
@@ -989,6 +989,7 @@ function mudarComodo(id, { jogo } = {}) {
   state.comodo = id;
   state.watching.clear();
   state.videoNoPainel = false;
+  state.tvDePerto = id === 'cinema'; // lá o filme já começa de perto
   Object.assign(state.participants.get(state.me.id), { comodo: id, pos });
   send({ type: 'casa:comodo', comodo: id, x: pos.x, z: pos.z });
   sound('porta');
@@ -1002,13 +1003,18 @@ function mudarComodo(id, { jogo } = {}) {
 
 // Da aba Jogos: teleporta para o cômodo do jogo e já abre a partida.
 let viagem = 0;
-function irAoJogo(id) {
+function irAoJogo(qual) {
+  const { jogo: id, modo } = JEITOS[qual] || { jogo: qual, modo: 1 };
   const c = COMODOS.find((k) => k.jogos.includes(id));
   if (!state.comodo || !c) return;
   const esta = ++viagem;
   const longe = c.id !== state.comodo;
   mudarComodo(c.id, { jogo: id });
-  const abrir = () => esta === viagem && state.comodo === c.id && naSala() && jogos?.abrir(id);
+  const abrir = () => {
+    if (esta !== viagem || state.comodo !== c.id || !naSala() || !jogos) return;
+    jogos.abrir(id);
+    jogos.atual?.jogo.irPara?.(modo);
+  };
   // A câmera passa primeiro, para dar tempo de ver em que cômodo a gente foi parar.
   if (longe) setTimeout(abrir, 750);
   else abrir();
@@ -2557,7 +2563,7 @@ function naSala() {
   return !!sala && ehCasa() && !$('#stage').hidden;
 }
 
-// O vídeo do YouTube passa na TV do cômodo, a não ser que alguém esteja vendo uma tela compartilhada nela.
+// O vídeo do YouTube passa na tela do cômodo, a não ser que alguém esteja vendo uma tela compartilhada nela.
 const tvNaSala = () => naSala() && !!state.music?.current && !state.videoNoPainel && !telaNoTelao();
 
 function criarSala() {
@@ -2669,7 +2675,7 @@ function fecharTelao() {
   syncMusic();
 }
 
-// Chegar perto da TV (ou voltar a ver o cômodo inteiro).
+// Chegar perto da tela (ou voltar a ver o cômodo inteiro).
 function mudarPerto() {
   if (telaNoTelao()) {
     settings.dePerto = !settings.dePerto;
@@ -2741,12 +2747,14 @@ function renderJogos() {
     return;
   }
   const gente = sortedParticipants().filter((p) => p.voice === state.voice);
-  const aberto = jogos?.aberto && naSala() ? jogos.atual.id : null;
+  const atual = jogos?.aberto && naSala() ? jogos.atual : null;
+  const aberto = atual && (Object.keys(JEITOS).find((k) => JEITOS[k].jogo === atual.id && JEITOS[k].modo === atual.jogo.modo) || atual.id);
   repintar(
     $('#jogos-lista'),
-    COMODOS.map((c) => {
+    COMODOS.filter((c) => c.jogos.length).map((c) => {
       const la = gente.filter((p) => p.comodo === c.id).map((p) => (p.id === state.me.id ? 'você' : p.name));
-      const botoes = c.jogos.map((j) => `<button type="button" data-vai="${j}" aria-current="${j === aberto}" title="${c.id === state.comodo ? 'Abrir' : `Ir para ${c.nome} e abrir`} ${JOGOS[j]}"><span>${JOGOS[j]}</span><em title="Quantos jogam">${icon('users')}${cabem(j).replace(' a ', '–').replace(' ou mais', '+')}</em></button>`);
+      const todos = c.jogos.flatMap((j) => [[j, JOGOS[j]], ...Object.keys(JEITOS).filter((k) => JEITOS[k].jogo === j).map((k) => [k, JEITOS[k].nome])]);
+      const botoes = todos.map(([j, nome]) => `<button type="button" data-vai="${j}" aria-current="${j === aberto}" title="${c.id === state.comodo ? 'Abrir' : `Ir para ${c.nome} e abrir`} ${nome}"><span>${nome}</span><em title="Quantos jogam">${icon('users')}${cabem(j).replace(' a ', '–').replace(' ou mais', '+')}</em></button>`);
       return `<section class="${c.id === state.comodo ? 'aqui' : ''}"><h3>${icon(c.icone)}${c.nome}<small>${limpo(la.join(', '))}</small></h3><div>${botoes.join('')}</div></section>`;
     }).join(''),
     'vai',
@@ -2761,7 +2769,7 @@ function renderMapa() {
     const live = la.some((p) => screenCountOf(p.id));
     const quem = la.map((p) => (p.id === state.me.id ? 'você' : p.name)).join(', ');
     const pontos = la.slice(0, 3).map((p) => `<i data-speaker="${p.id}" style="--c:${limpo(p.color)}"></i>`).join('');
-    return `<button type="button" data-comodo="${c.id}" class="${la.length ? 'acesa' : ''}" aria-current="${c.id === state.comodo}" title="${c.nome}: ${limpo(quem) || 'vazio'}. Tem ${jogosDe(c.id).map((j) => JOGOS[j]).join(' e ')}">${icon(c.icone)}<span>${c.nome}</span><em>${pontos}${la.length > 3 ? `+${la.length - 3}` : ''}</em>${live ? '<b class="live-dot"></b>' : ''}</button>`;
+    return `<button type="button" data-comodo="${c.id}" class="${la.length ? 'acesa' : ''}" aria-current="${c.id === state.comodo}" title="${c.nome}: ${limpo(quem) || 'vazio'}. ${c.jogos.length ? `Tem ${juntar(c.jogos.map((j) => JOGOS[j]))}` : 'Só para filmes'}">${icon(c.icone)}<span>${c.nome}</span><em>${pontos}${la.length > 3 ? `+${la.length - 3}` : ''}</em>${live ? '<b class="live-dot"></b>' : ''}</button>`;
   }).join('');
   const mapa = $('#casa-mapa');
   repintar(mapa, html, 'comodo');
@@ -3856,7 +3864,7 @@ function renderView() {
   if (!state.voice && state.tab === 'chat') setTab('people');
 }
 
-// A casa na lista: sete janelinhas, uma por cômodo, com a cor de quem está em cada um.
+// A casa na lista: nove janelinhas, uma por cômodo, com a cor de quem está em cada um.
 function casinhaEl(members) {
   const span = document.createElement('span');
   span.className = 'casinha';
@@ -5041,17 +5049,17 @@ function renderMusic() {
   renderMusicProgress();
 }
 
-// O vídeo aparece num lugar só: a TV da sala, um quadro do palco ou o painel.
+// O vídeo aparece num lugar só: a tela do cômodo, um quadro do palco ou o painel.
 function renderVideoPlace() {
   const onTv = tvNaSala();
   const onStage = !onTv && state.videoOnStage && !!state.voice && !naSala();
   $('#yt-slot').classList.toggle('away', onTv || onStage);
-  $('#yt-away-text').textContent = onTv ? 'Está passando na TV do cômodo.' : 'O vídeo está no palco.';
+  $('#yt-away-text').textContent = onTv ? 'Está passando na tela do cômodo.' : 'O vídeo está no palco.';
   const tv = naSala();
-  $('#yt-pin').title = tv ? 'Passar na TV do cômodo' : 'Levar para o palco, junto das telas e das pessoas (lá dá para fixar)';
-  $('#yt-pin').setAttribute('aria-label', tv ? 'Passar na TV do cômodo' : 'Levar para o palco');
+  $('#yt-pin').title = tv ? 'Passar na tela do cômodo' : 'Levar para o palco, junto das telas e das pessoas (lá dá para fixar)';
+  $('#yt-pin').setAttribute('aria-label', tv ? 'Passar na tela do cômodo' : 'Levar para o palco');
   $('#yt-pin').hidden = !state.music?.current || !state.voice || onTv || onStage || !!telaNoTelao();
-  $('#sala-tv .tv-dica').textContent = state.music?.current ? 'Ver aqui na TV' : 'Colocar um vídeo';
+  $('#sala-tv .tv-dica').textContent = state.music?.current ? 'Ver aqui na tela' : 'Escolher o filme';
 }
 
 function renderMusicProgress() {

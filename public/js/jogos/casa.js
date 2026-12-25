@@ -13,13 +13,14 @@ import { Mentiroso } from './mentiroso.js';
 import { QuatroEmLinha } from './quatro.js';
 import { Rabisco } from './rabisco.js';
 import { JOGOS, cabem, comodoDe, jogosDe } from './regras.js';
+import { Sinuca } from './sinuca.js';
 import { Stop } from './stop.js';
 import { Damas, Xadrez } from './tabuleiro.js';
 import { Truco } from './truco.js';
 import { Uno } from './uno.js';
 import { XTudo } from './xtudo.js';
 
-const CLASSES = { quatro: QuatroEmLinha, stop: Stop, letras: CincoLetras, rabisco: Rabisco, xtudo: XTudo, invasores: Invasores, batucada: Batucada, gol: Golzinho, uno: Uno, ludo: Ludo, xadrez: Xadrez, damas: Damas, tinta: GuerraDeTinta, cobrinha: Cobrinha, rastro: Rastro, golfe: Minigolfe, truco: Truco, mentiroso: Mentiroso };
+const CLASSES = { quatro: QuatroEmLinha, stop: Stop, letras: CincoLetras, rabisco: Rabisco, xtudo: XTudo, invasores: Invasores, batucada: Batucada, gol: Golzinho, uno: Uno, ludo: Ludo, xadrez: Xadrez, damas: Damas, tinta: GuerraDeTinta, cobrinha: Cobrinha, rastro: Rastro, golfe: Minigolfe, truco: Truco, mentiroso: Mentiroso, sinuca: Sinuca };
 
 export class Jogos {
   // app: { send, eu, gente, agora, audio, aviso, festejar, volume, aoMudar }
@@ -103,6 +104,7 @@ export class Jogos {
       festejar: (que) => app.festejar(que, id),
       aberto: () => vale() && this.aberto && this.atual === mesa,
       fechar: () => this.fechar(),
+      trocou: () => vale() && app.aoMudar(), // mudou o jeito de jogar: a aba Jogos mostra em qual estou
       aviso: (texto, acao) => app.aviso(texto, acao && { action: acao, onAction: () => vale() && this.abrir(id) }),
       mudou: () => queueMicrotask(() => vale() && mesa.jogo && this.etiqueta(mesa)),
     });

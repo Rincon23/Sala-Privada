@@ -686,7 +686,7 @@ export class Sala {
     this.tvEl.classList.toggle('ligada', !!atual || live);
     this.tvEl.classList.toggle('enrolada', !this.abre);
     this.tvEl.tabIndex = this.abre ? 0 : -1;
-    this.tvEl.setAttribute('aria-label', atual ? `TV: ${atual.title}` : 'TV da sala: colocar um vídeo');
+    this.tvEl.setAttribute('aria-label', atual ? `Na tela: ${atual.title}` : 'Tela do Cinema: escolher o filme');
     const id = live ? null : atual?.videoId || null;
     this.sujo = true;
     if (id === this.capaDe) return;
@@ -916,7 +916,8 @@ export class Sala {
       this.medir();
       mexeu = true;
     }
-    const escuro = live ? 1 : 0;
+    // No Cinema, apertou o play, a luz apaga.
+    const escuro = live || (fixa && tocando) ? 1 : 0;
     if (Math.abs(escuro - this.penumbra) > 0.004) {
       this.penumbra += (escuro - this.penumbra) * Math.min(1, dt * 2.6);
       mexeu = true;

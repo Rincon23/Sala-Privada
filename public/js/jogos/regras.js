@@ -1,23 +1,29 @@
 // O que o app e o servidor precisam calcular igual: a ordem dos cômodos da casa, por onde se entra
 // neles e a física da bola do quintal. Só contas, sem página nem rede (o servidor importa este arquivo).
 
-// Cada cômodo tem dois ou três jogos; a ordem é a de quem mora ao lado de quem.
+// Cada cômodo tem até três jogos (o Cinema, nenhum: é só para filme); a ordem é a de quem mora ao lado de quem.
 export const COMODOS = [
   { id: 'quarto', nome: 'Quarto', icone: 'bed', jogos: ['quatro', 'uno', 'ludo'] },
   { id: 'biblioteca', nome: 'Biblioteca', icone: 'books', jogos: ['stop', 'letras', 'xadrez'] },
   { id: 'atelie', nome: 'Ateliê', icone: 'brush', jogos: ['rabisco', 'tinta'] },
   { id: 'cozinha', nome: 'Cozinha', icone: 'pot', jogos: ['xtudo', 'cobrinha'] },
   { id: 'sala', nome: 'Sala', icone: 'sofa', jogos: ['invasores', 'damas', 'mentiroso'] },
+  { id: 'cinema', nome: 'Cinema', icone: 'film', jogos: [] },
+  { id: 'salao', nome: 'Salão', icone: 'bola8', jogos: ['sinuca'] },
   { id: 'estudio', nome: 'Estúdio', icone: 'music', jogos: ['batucada', 'rastro'] },
   { id: 'quintal', nome: 'Quintal', icone: 'ball', jogos: ['gol', 'golfe', 'truco'] },
 ];
 export const JOGOS = {
   quatro: 'Quatro em linha', stop: 'STOP', letras: 'Cinco letras', rabisco: 'Rabisco', xtudo: 'X-tudo', invasores: 'Invasores', batucada: 'Batucada', gol: 'Golzinho',
-  uno: 'Uno', ludo: 'Ludo', xadrez: 'Xadrez', damas: 'Damas', tinta: 'Guerra de tinta', cobrinha: 'Cobrinha', rastro: 'Rastro', golfe: 'Minigolfe', truco: 'Truco', mentiroso: 'Mentiroso',
+  uno: 'Uno', ludo: 'Ludo', xadrez: 'Xadrez', damas: 'Damas', tinta: 'Guerra de tinta', cobrinha: 'Cobrinha', rastro: 'Rastro', golfe: 'Minigolfe', truco: 'Truco', mentiroso: 'Mentiroso', sinuca: 'Sinuca',
 };
 // Quantas pessoas jogam ao mesmo tempo. Sem limite: todo o cômodo joga junto.
 // Nos de cadeira, os pinguins completam quando falta gente.
-const CABEM = { quatro: '1 a 4', xtudo: '1 a 4', invasores: '1 a 4', xadrez: '2', damas: '2', ludo: '4', tinta: '4', uno: '2 a 6', cobrinha: '2 a 6', rastro: '2 a 6', golfe: '1 a 6', truco: '2 ou 4', mentiroso: '2 a 4' };
+const CABEM = { quatro: '1 a 4', xtudo: '1 a 4', invasores: '1 a 4', xadrez: '2', damas: '2', ludo: '4', tinta: '4', uno: '2 a 6', cobrinha: '2 a 6', rastro: '2 a 6', golfe: '1 a 6', truco: '2 ou 4', mentiroso: '2 a 4', sinuca: '2 a 4' };
+// Outros jeitos de jogar um jogo que já existe: na aba Jogos eles aparecem ao lado dele e abrem direto.
+export const JEITOS = { dueto: { nome: 'Dueto', jogo: 'letras', modo: 2 }, quarteto: { nome: 'Quarteto', jogo: 'letras', modo: 4 } };
+// Cinco letras: quantos chutes para cada quantidade de palavras (os mesmos do Termo, do Dueto e do Quarteto).
+export const LETRAS = { 1: 6, 2: 7, 4: 9 };
 export const cabem = (jogo) => CABEM[jogo] || '1 ou mais';
 export const jogosDe = (comodo) => comodoDe(comodo)?.jogos || [];
 export const ENTRADA = 'sala'; // quem chega na casa aparece aqui

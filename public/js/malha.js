@@ -2,7 +2,7 @@
 // placa de vídeo, e o campo de distâncias dos móveis, que faz as sombras e diz por onde dá para andar.
 
 export const SALA = { x: 5.5, z: 4.5, y: 4.3 }; // meia largura, meio fundo e altura de todo cômodo
-// A TV (ou o telão, nos outros cômodos): um retângulo exato na parede do fundo.
+// A tela do Cinema (ou o telão, nos outros cômodos): um retângulo exato na parede do fundo.
 export const TV = { x0: -2.9, x1: 2.9, y0: 0.72, y1: 3.98, z: -4.4 };
 export const SDF = { nx: 100, ny: 30, nz: 82, cx: 0.11, cy: 0.1, cz: 0.11, max: 1.2 };
 

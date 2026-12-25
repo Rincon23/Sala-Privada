@@ -3,7 +3,7 @@
 // batida, e manda o estado para quem está no cômodo. Todos funcionam com uma pessoa só (o Pinguim e a
 // família dele completam) e cada um tem o seu número de lugares. Tudo fica na memória e some quando a casa esvazia
 // (menos os recordes do fliperama e do X-tudo, que ficam no canal).
-import { ARENA, BOLA, CAMPO, INSTRUMENTOS, PASSOS, bolaEm, cair, golDe, jogosDe, linhaDe4, tabuleiroPara } from '../public/js/jogos/regras.js';
+import { ARENA, BOLA, CAMPO, INSTRUMENTOS, PASSOS, bolaEm, cair, LETRAS, golDe, jogosDe, linhaDe4, tabuleiroPara } from '../public/js/jogos/regras.js';
 import { PINGUIM, embaralhar, entre, inteiro, real, semAcento, sortear } from './ajudas.js';
 import { cobrinha, rastro, tinta } from './arena.js';
 import { golfe } from './golfe.js';
@@ -12,6 +12,7 @@ import { mentiroso } from './mentiroso.js';
 import { existe } from './dicionario.js';
 import { CINCO, RITMOS } from './palavras.js';
 import { rabisco } from './rabisco.js';
+import { sinuca } from './sinuca.js';
 import { stop } from './stop.js';
 import { damas, xadrez } from './tabuleiros.js';
 import { truco } from './truco.js';
@@ -21,21 +22,28 @@ import { xtudo } from './xtudo.js';
 // mesa: o que cada jogo recebe da casa: { gente(), todos(msg, menosId), para(id, msg), estado(), agora() }.
 
 // ---------- biblioteca: cinco letras, todo mundo na mesma grade ----------
-
-const TENTATIVAS = 6;
+// São três grades ao mesmo tempo: uma palavra, Dueto e Quarteto. Quem está numa não atrapalha quem está na outra.
 
 function cincoLetras(mesa) {
   let baralho = [];
-  let certa = '';
+  let certas = {};
   let e = null;
-  const nova = () => {
-    if (!baralho.length) baralho = embaralhar(CINCO);
-    certa = baralho.pop();
-    e = { linhas: [], fim: null, palavra: null, seguidas: e?.seguidas || 0, vitorias: e?.vitorias || 0 };
+  const nova = (n) => {
+    certas[n] = [];
+    while (certas[n].length < n) {
+      if (!baralho.length) baralho = embaralhar(CINCO);
+      const p = baralho.pop();
+      if (!certas[n].includes(p)) certas[n].push(p);
+    }
+    e.g[n] = { linhas: [], fim: null, certas: Array(n).fill(null), seguidas: e.g[n]?.seguidas || 0 };
   };
-  nova();
+  const doComeco = () => {
+    e = { ultimo: 1, g: {} };
+    for (const n of Object.keys(LETRAS)) nova(Number(n));
+  };
+  doComeco();
   // 'c' no lugar certo, 'q' quase (tem, mas em outro lugar), 'n' não tem.
-  const conferir = (chute) => {
+  const conferir = (chute, certa) => {
     const alvo = [...semAcento(certa)];
     const cores = [...chute].map((l, i) => (alvo[i] === l ? 'c' : 'n'));
     const sobra = alvo.filter((_, i) => cores[i] !== 'c');
@@ -50,31 +58,37 @@ function cincoLetras(mesa) {
   return {
     estado: () => e,
     saiu() {
-      if (mesa.gente().length) return;
-      e = null; // biblioteca vazia: tudo do começo
-      nova();
+      if (!mesa.gente().length) doComeco(); // biblioteca vazia: tudo do começo
     },
     acao(p, m) {
-      if (m.acao === 'nova' && e.fim) {
-        nova();
+      const n = Number(m.modo);
+      if (!Object.hasOwn(LETRAS, n)) return;
+      const g = e.g[n];
+      if (m.acao === 'nova' && g.fim) {
+        nova(n);
+        e.ultimo = n;
         return mesa.estado();
       }
-      if (m.acao !== 'chutar' || e.fim) return;
+      if (m.acao !== 'chutar' || g.fim) return;
       const chute = semAcento(m.palavra);
-      if (!/^[a-z]{5}$/.test(chute) || e.linhas.some((l) => l.palavra === chute)) return;
+      if (!/^[a-z]{5}$/.test(chute) || g.linhas.some((l) => l.palavra === chute)) return;
       // Fora do dicionário não gasta chute: só quem escreveu fica sabendo.
       if (!existe(chute)) return mesa.para(p.id, { ev: 'inexistente', palavra: chute });
-      const cores = conferir(chute);
-      e.linhas.push({ palavra: chute, cores, nome: p.name, cor: p.color });
-      if (cores === 'ccccc') {
-        e.fim = 'acertou';
-        e.vitorias++;
-        e.seguidas++;
-      } else if (e.linhas.length >= TENTATIVAS) {
-        e.fim = 'errou';
-        e.seguidas = 0;
+      // A palavra que já saiu não recebe mais chute: a grade dela para ali.
+      const cores = certas[n].map((certa, b) => (g.certas[b] ? '' : conferir(chute, certa)));
+      cores.forEach((c, b) => {
+        if (c === 'ccccc') g.certas[b] = certas[n][b];
+      });
+      g.linhas.push({ palavra: chute, cores, nome: p.name, cor: p.color });
+      if (g.certas.every(Boolean)) {
+        g.fim = 'acertou';
+        g.seguidas++;
+      } else if (g.linhas.length >= LETRAS[n]) {
+        g.fim = 'errou';
+        g.seguidas = 0;
+        g.certas = certas[n];
       }
-      if (e.fim) e.palavra = certa;
+      e.ultimo = n;
       mesa.estado();
     },
   };
@@ -618,7 +632,7 @@ function golzinho(mesa) {
   };
 }
 
-const JOGOS = { quatro: quatroEmLinha, stop, letras: cincoLetras, rabisco, xtudo, invasores, batucada, gol: golzinho, uno, ludo, xadrez, damas, tinta, cobrinha, rastro, golfe, truco, mentiroso };
+const JOGOS = { quatro: quatroEmLinha, stop, letras: cincoLetras, rabisco, xtudo, invasores, batucada, gol: golzinho, uno, ludo, xadrez, damas, tinta, cobrinha, rastro, golfe, truco, mentiroso, sinuca };
 
 // ---------- as casas ----------
 

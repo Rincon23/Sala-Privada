@@ -33,7 +33,7 @@ function globo() {
   return m;
 }
 
-// O telão que desce nos cômodos sem TV.
+// O telão que desce nos cômodos sem tela fixa.
 function telao() {
   const m = new Malha();
   m.caixa([(TV.x0 + TV.x1) / 2, (TV.y0 + TV.y1) / 2, TV.z - 0.03], [(TV.x1 - TV.x0) / 2 + 0.05, (TV.y1 - TV.y0) / 2 + 0.05, 0.02], 0.008, '#17181c');
@@ -314,6 +314,13 @@ vec3 tapete(vec2 p){
     vec2 l = q-vec2(1.35,-.55); float lua = suave(.44,.42,length(l))*suave(.34,.36,length(l-vec2(.17,-.05)));
     r = mix(r, vec3(.90,.84,.62), lua);
     return borda > -.10 ? vec3(.80,.74,.60) : r;
+  }
+  if (uTapeteTipo == 3) { // carpete de cinema: riscos e bolinhas no escuro
+    vec2 e = q/.74, c = floor(e), f = fract(e)-.5; float h = hash(c+11.), a = h*6.283, k = floor(h*4.);
+    f = mat2(cos(a),-sin(a),sin(a),cos(a))*f; float aa = fwidth(e.x)*1.2;
+    float d = k < 1. ? abs(length(f)-.20)-.03 : k < 2. ? max(abs(f.y-.09*sin(f.x*17.))-.03, abs(f.x)-.32) : k < 3. ? length(f)-.09 : max(abs(f.x+f.y)*.7-.03, length(f)-.26);
+    vec3 cor = h > .66 ? vec3(.62,.30,.07) : h > .33 ? vec3(.42,.05,.10) : vec3(.07,.24,.40);
+    return mix(vec3(.050,.022,.055), cor*.8, suave(aa,-aa,d));
   }
   // persa: moldura dupla e medalhoes
   vec2 e = abs(q); float m1 = abs(fract(e.x*1.6)-.5)+abs(fract(e.y*1.6)-.5);
