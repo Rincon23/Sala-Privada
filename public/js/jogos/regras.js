@@ -7,17 +7,17 @@ export const COMODOS = [
   { id: 'biblioteca', nome: 'Biblioteca', icone: 'books', jogos: ['stop', 'letras', 'xadrez'] },
   { id: 'atelie', nome: 'Ateliê', icone: 'brush', jogos: ['rabisco', 'tinta'] },
   { id: 'cozinha', nome: 'Cozinha', icone: 'pot', jogos: ['xtudo', 'cobrinha'] },
-  { id: 'sala', nome: 'Sala', icone: 'sofa', jogos: ['invasores', 'damas'] },
+  { id: 'sala', nome: 'Sala', icone: 'sofa', jogos: ['invasores', 'damas', 'mentiroso'] },
   { id: 'estudio', nome: 'Estúdio', icone: 'music', jogos: ['batucada', 'rastro'] },
-  { id: 'quintal', nome: 'Quintal', icone: 'ball', jogos: ['gol', 'golfe'] },
+  { id: 'quintal', nome: 'Quintal', icone: 'ball', jogos: ['gol', 'golfe', 'truco'] },
 ];
 export const JOGOS = {
   quatro: 'Quatro em linha', stop: 'STOP', letras: 'Cinco letras', rabisco: 'Rabisco', xtudo: 'X-tudo', invasores: 'Invasores', batucada: 'Batucada', gol: 'Golzinho',
-  uno: 'Uno', ludo: 'Ludo', xadrez: 'Xadrez', damas: 'Damas', tinta: 'Guerra de tinta', cobrinha: 'Cobrinha', rastro: 'Rastro', golfe: 'Minigolfe',
+  uno: 'Uno', ludo: 'Ludo', xadrez: 'Xadrez', damas: 'Damas', tinta: 'Guerra de tinta', cobrinha: 'Cobrinha', rastro: 'Rastro', golfe: 'Minigolfe', truco: 'Truco', mentiroso: 'Mentiroso',
 };
 // Quantas pessoas jogam ao mesmo tempo. Sem limite: todo o cômodo joga junto.
 // Nos de cadeira, os pinguins completam quando falta gente.
-const CABEM = { quatro: '1 a 4', xtudo: '1 a 4', invasores: '1 a 4', xadrez: '2', damas: '2', ludo: '4', tinta: '4', uno: '2 a 6', cobrinha: '2 a 6', rastro: '2 a 6', golfe: '1 a 6' };
+const CABEM = { quatro: '1 a 4', xtudo: '1 a 4', invasores: '1 a 4', xadrez: '2', damas: '2', ludo: '4', tinta: '4', uno: '2 a 6', cobrinha: '2 a 6', rastro: '2 a 6', golfe: '1 a 6', truco: '2 ou 4', mentiroso: '2 a 4' };
 export const cabem = (jogo) => CABEM[jogo] || '1 ou mais';
 export const jogosDe = (comodo) => comodoDe(comodo)?.jogos || [];
 export const ENTRADA = 'sala'; // quem chega na casa aparece aqui

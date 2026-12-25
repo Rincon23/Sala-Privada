@@ -39,8 +39,9 @@ const PINGUINS = [PINGUIM, { id: 'pingo', nome: 'Pingo', cor: '#f29ac0' }, { id:
 //   duelo: começa por conta própria quando as duas cadeiras enchem.
 //   comecar(): dá a partida. parar(): não sobrou ninguém de verdade, a partida some.
 //   chegou(i): alguém sentou no meio da partida, no lugar de um pinguim (só nos jogos que deixam).
+//   vale(i): se dá para tomar o lugar deste pinguim no meio da partida (quem já foi eliminado não serve).
 //   abandonou(i, quem): alguém saiu no meio. Sem isto, um pinguim assume o lugar com os mesmos pontos.
-export function cadeiras(mesa, e, { n, min = 2, solo = min, duelo = false, comecar, parar, chegou, abandonou }) {
+export function cadeiras(mesa, e, { n, min = 2, solo = min, duelo = false, comecar, parar, chegou, vale = () => true, abandonou }) {
   e.j = Array(n).fill(null);
   const contas = Array(n).fill(null); // a conta de quem sentou por último em cada lugar
   const lado = (id) => e.j.findIndex((x) => x?.id === id);
@@ -113,7 +114,7 @@ export function cadeiras(mesa, e, { n, min = 2, solo = min, duelo = false, comec
         if (!parado) {
           // Quem caiu e voltou mais tarde retoma o próprio lugar, se um pinguim estiver guardando.
           const minha = e.j.findIndex((x, i) => x?.pinguim && p.userId && contas[i] === p.userId);
-          const vaga = !chegou ? -1 : minha >= 0 ? minha : e.j.findIndex((x) => x?.pinguim);
+          const vaga = !chegou ? -1 : minha >= 0 ? minha : e.j.findIndex((x, i) => x?.pinguim && vale(i));
           if (vaga < 0 || lado(p.id) >= 0) return true;
           const { pontos } = e.j[vaga];
           e.j[vaga] = { id: p.id, nome: p.name, cor: p.color, pontos };
@@ -126,6 +127,14 @@ export function cadeiras(mesa, e, { n, min = 2, solo = min, duelo = false, comec
         if (sentar(p, m.lado) < 0) return true;
         if (duelo && contar() === n) comecar();
         else recolher();
+      } else if (m.acao === 'trocar') {
+        // Mudou de cadeira antes de começar (no truco, é assim que se escolhe a dupla).
+        const [i, k] = [lado(p.id), inteiro(m.lado, 0, n - 1)];
+        if (!parado || i < 0 || k === null || (e.j[k] && !e.j[k].pinguim && !e.j[k].foi)) return true;
+        esquecer();
+        [e.j[i], e.j[k]] = [e.j[k], e.j[i]];
+        [contas[i], contas[k]] = [contas[k], contas[i]];
+        recolher();
       } else if (m.acao === 'pinguim') {
         if (!parado) return true;
         esquecer();

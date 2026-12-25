@@ -1,22 +1,12 @@
 // Quarto: Uno em cima da cama, de 2 a 6. As minhas cartas ficam embaixo; dos outros só se vê quantas têm.
-import { icon } from '../icons.js';
+import { cartaUno, emVolta, fotoDe, gritar, lugar, minhaMao, torto, versoUno, voar } from './cartas.js';
 import { bip, el, limpo, numero, semPressa, troca } from './comum.js';
 import { Mesa, Relogio } from './mesa.js';
 import { CORES, META, NOMES_CORES, nomeDaCarta, serve, valorDe } from './uno-regras.js';
 
-const RODA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12V2a10 10 0 0 1 10 10z" fill="#3478e0"/><path d="M12 12h10a10 10 0 0 1-10 10z" fill="#35a862"/><path d="M12 12v10A10 10 0 0 1 2 12z" fill="#f2b91f"/><path d="M12 12H2A10 10 0 0 1 12 2z" fill="#e5484d"/></svg>';
-const SIMBOLOS = {
-  P: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.200" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="m6 6 12 12"/></svg>',
-  I: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.500h13l-4-5M20 14.500H7l4 5"/></svg>',
-  C: RODA,
-};
-const face = (c) => {
-  const v = valorDe(c);
-  const s = SIMBOLOS[v] || v;
-  return `<b>${s}</b><i>${s}</i>${v === '+4' ? `<em>${RODA}</em>` : ''}`;
-};
-const carta = (c, extra = '') => `<span class="un-carta ${extra}" data-cor="${c[0]}" data-v="${valorDe(c)}">${face(c)}</span>`;
-const VERSO = '<span class="un-carta verso"><b></b></span>';
+// As setas em volta da mesa, que correm para o lado em que o jogo anda.
+const GIRO = '<svg viewBox="0 0 400 200" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"><path d="M62 78C92 30 150 14 214 16"/><path d="M338 122c-30 48-88 64-152 62"/></g><g fill="currentColor"><path d="M210 0l34 17-35 15Z"/><path d="M190 200l-34-17 35-15Z"/></g></svg>';
+const PILHA = 5; // quantas cartas da pilha continuam à vista, tortas, embaixo da última
 
 export class Uno {
   constructor(casa) {
@@ -26,23 +16,27 @@ export class Uno {
     this.peca = el('<div class="peca-solta"></div>');
     this.mesa = new Mesa(casa, { nome: 'Uno', noMeio: true, semGente: true });
     this.relogio = new Relogio(casa);
-    this.painel = el(`<div class="un">
-      <div class="un-outros"></div>
-      <div class="un-centro"><button type="button" class="un-monte" data-a="comprar" aria-label="Comprar uma carta">${VERSO}<small></small></button><div class="un-roda" aria-hidden="true">${icon('desfazer')}</div><div class="un-topo"></div><span class="un-acum" hidden></span>
+    this.pilha = []; // as últimas cartas jogadas: [{ c, cor, n }]
+    this.painel = el(`<div class="mc un">
+      <div class="mc-mesa"><div class="mc-pano"></div><div class="un-giro">${GIRO}</div><div class="mc-lugares"></div>
+      <div class="un-centro"><button type="button" class="un-monte" data-a="comprar" aria-label="Comprar uma carta">${versoUno()}<small></small></button><div class="un-topo"></div><span class="un-acum" hidden></span></div>
+      <div class="un-vitrine" aria-hidden="true">${['r7', 'yI', 'x+4', 'gP', 'b2'].map((c, k) => `<span style="--k:${k - 2}">${cartaUno(c)}</span>`).join('')}</div>
         <div class="un-cores" hidden><span><strong>Qual cor agora?</strong><small></small></span><button class="btn secondary small" type="button" data-desiste>Voltar</button><div>${Object.entries(CORES).map(([k, c]) => `<button type="button" data-cor-nova="${k}" style="--c:${c}">${NOMES_CORES[k]}</button>`).join('')}</div></div></div>
-      <div class="un-vitrine" aria-hidden="true">${['r7', 'yI', 'x+4', 'gP', 'b2'].map((c, k) => `<span style="--k:${k - 2}">${carta(c)}</span>`).join('')}</div>
-      <p class="un-recado" role="status"></p>
-      <div class="un-mao" role="group" aria-label="Suas cartas"></div>
+      <p class="mc-recado" role="status"></p>
+      <div class="mc-mao" role="group" aria-label="Suas cartas"></div>
       <div class="jogo-botoes un-botoes"><button class="btn" type="button" data-a="uno">UNO!</button><button class="btn" type="button" data-a="desafiar">Desafiar</button><button class="btn secondary" type="button" data-a="comprar">Comprar 4</button><button class="btn secondary" type="button" data-a="passar">Passar a vez</button></div>
       <div class="lu-modo un-modo" role="group" aria-label="Regra da partida"><button type="button" class="chip" data-modo="oficial">Regra oficial</button><button type="button" class="chip" data-modo="caseiro">Empilhar +2 e +4</button></div>
     </div>`);
     this.q = (s) => this.painel.querySelector(s);
-    this.q('.un-recado').after(this.relogio.el);
-    this.painel.append(this.mesa.botoes);
+    this.q('.mc-recado').after(this.relogio.el);
+    const rodape = el('<div class="mc-rodape"></div>');
+    rodape.append(this.q('.un-botoes'), this.mesa.botoes);
+    this.painel.append(rodape);
     this.painel.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b || this.mesa.botoes.contains(b)) return;
       if (b.dataset.k) this.usar(Number(b.dataset.k));
+      else if (b.dataset.senta) this.mesa.sentar(this.e, Number(b.dataset.senta));
       else if (b.dataset.corNova) this.pintarCoringa(b.dataset.corNova);
       else if (b.dataset.modo) casa.jogar('modo', { modo: b.dataset.modo });
       else if (b.dataset.a) {
@@ -98,7 +92,7 @@ export class Uno {
   tecla(e, desceu) {
     if (!desceu) return false;
     if (!this.q('.un-cores').hidden && '1234'.includes(e.key)) return this.pintarCoringa(Object.keys(CORES)[e.key - 1]), true;
-    const cartas = [...this.painel.querySelectorAll('.un-mao button')];
+    const cartas = [...this.painel.querySelectorAll('.mc-mao button')];
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const k = cartas.indexOf(document.activeElement);
       cartas[(k + (e.key === 'ArrowRight' ? 1 : -1) + cartas.length) % cartas.length]?.focus();
@@ -136,9 +130,9 @@ export class Uno {
     const nova = this.recebeu && j && j.n !== antes.jogada?.n && e.fase !== 'mesa';
     if (e.fase === 'mesa' && antes.fase !== 'mesa') this.mao = [];
     if (e.vez !== antes.vez || e.fase !== antes.fase || j?.n !== antes.jogada?.n) this.largarCoringa();
-    const debaixo = this.q('.un-topo').innerHTML;
+    this.empilhar();
     this.mostrar();
-    if (nova) this.voar(j, debaixo);
+    if (nova) this.mandar(j);
     if (nova && this.casa.aberto()) {
       if (j.c) bip(som, 320, 0.06, { ate: 180, tipo: 'triangle', vol: 0.15 });
       else bip(som, 200, 0.05 + j.comprou * 0.03, { ate: 260, tipo: 'triangle', vol: 0.08 });
@@ -151,60 +145,45 @@ export class Uno {
     this.recebeu = true;
   }
 
+  // Guarda as últimas cartas da mesa, para a pilha parecer uma pilha.
+  empilhar() {
+    const { e } = this;
+    if (!e.topo) return (this.pilha = []);
+    const n = e.jogada?.n || 0;
+    const topo = this.pilha.at(-1);
+    if (topo?.c === e.topo && topo.cor === e.cor && !(e.jogada?.c && n !== topo.n)) return;
+    if (topo && n < topo.n) this.pilha = []; // partida nova
+    this.pilha.push({ c: e.topo, cor: e.cor, n });
+    this.pilha = this.pilha.slice(-PILHA);
+  }
+
   ondeEsta(i) {
-    return i === this.lado ? this.q('.un-mao') : this.q(`.un-outros [data-i="${i}"]`);
+    return i === this.lado && this.mao.length ? this.q('.mc-mao') : this.q(`.mc-lugares [data-i="${i}"]`);
   }
 
   // A carta sai de quem jogou e cai na mesa; quem compra recebe do monte.
-  voar({ i, c, comprou }, debaixo) {
+  mandar({ i, c, comprou }) {
     const quem = this.ondeEsta(i);
-    if (!quem || !this.casa.aberto() || semPressa()) return;
-    const [a, b, base] = [c ? quem : this.q('.un-monte'), c ? this.q('.un-topo') : quem, this.painel].map((x) => x.getBoundingClientRect());
-    const x = el(`<div class="un-voa">${c ? carta(c) : VERSO}</div>`);
-    Object.assign(x.style, { left: `${b.left + b.width / 2 - base.left}px`, top: `${b.top + b.height / 2 - base.top}px` });
-    x.style.setProperty('--w', c ? `${this.q('.un-topo').offsetWidth}px` : '80px'); // chega do tamanho da mesa, sem pulo
-    this.painel.append(x);
-    const de = `translate(${a.left + a.width / 2 - b.left - b.width / 2}px, ${a.top + a.height / 2 - b.top - b.height / 2}px)`;
-    const topo = c && this.q('.un-topo').lastElementChild;
-    let velha = null;
-    if (topo) {
-      topo.style.opacity = 0;
-      velha = el(`<div class="un-embaixo">${debaixo}</div>`); // a carta anterior fica até a nova cair
-      velha.querySelector('.un-embaixo')?.remove();
-      topo.before(velha);
-    }
-    x.animate([{ transform: `translate(-50%, -50%) ${de} rotate(${c ? -12 : 0}deg) scale(0.75)` }, { transform: `translate(-50%, -50%) rotate(${c ? 4 : 0}deg)` }], { duration: comprou > 1 ? 420 : 260, easing: 'cubic-bezier(.3,.7,.3,1)', iterations: comprou > 1 ? 2 : 1 }).onfinish = () => {
-      x.remove();
-      velha?.remove();
-      if (topo) topo.style.opacity = '';
-    };
+    if (!quem || !this.casa.aberto()) return;
+    const topo = this.q('.un-topo');
+    const w = topo.offsetWidth || 90;
+    if (c) voar(this.painel, cartaUno(c, c[0] === 'x' ? this.e.cor : ''), quem, topo, { w, gira: torto(this.pilha.at(-1)?.n || 0), alvo: topo.lastElementChild });
+    else voar(this.painel, versoUno(), this.q('.un-monte'), quem, { w: 60, wDe: w, dura: 300, vezes: Math.min(3, comprou) });
   }
 
   gritar(i, texto) {
-    const quem = this.ondeEsta(i);
-    if (!quem || !this.casa.aberto()) return;
-    const x = el(`<span class="un-grito">${texto}</span>`);
-    quem.append(x);
-    setTimeout(() => x.remove(), 1500);
+    if (this.casa.aberto()) gritar(this.painel, i, texto);
   }
 
   mostrarMao() {
     const { e } = this;
     const mostra = this.lado >= 0 && e.fase !== 'mesa';
-    const x = this.q('.un-mao');
+    const x = this.q('.mc-mao');
     x.hidden = !mostra || !this.mao.length;
     if (!mostra) return;
     x.style.setProperty('--n', Math.max(1, this.mao.length));
     const n = this.mao.length;
-    troca(
-      x,
-      this.mao
-        .map((c, k) => {
-          const boa = this.serve(k);
-          return `<button type="button" class="${boa ? 'boa' : ''} ${k >= n - (this.novas || 0) ? 'nova' : ''}" data-k="${k}" style="--k:${k - (n - 1) / 2}" aria-label="${nomeDaCarta(c)}${boa ? ', pode jogar' : ''}" ${boa ? '' : 'aria-disabled="true"'}>${carta(c)}</button>`;
-        })
-        .join(''),
-    );
+    troca(x, minhaMao(this.mao.map((c, k) => ({ html: cartaUno(c), nome: nomeDaCarta(c), pode: this.serve(k), classe: k >= n - (this.novas || 0) ? 'nova' : '' }))));
     this.rolar(x);
   }
 
@@ -221,31 +200,33 @@ export class Uno {
   mostrar() {
     const { e, lado } = this;
     const jogando = e.fase === 'jogando';
+    this.painel.dataset.fase = e.fase;
     this.painel.classList.toggle('minha-vez', this.minhaVez);
     this.painel.classList.toggle('parada', e.fase === 'mesa');
-    // Os outros, na ordem em que jogam depois de mim.
-    const n = e.j.length;
-    const ordem = [...Array(n)].map((_, k) => (Math.max(lado, 0) + k + (lado >= 0 ? 1 : 0)) % n).filter((i) => i !== lado);
+    // Todo mundo em volta da mesa, na ordem em que joga depois de mim.
+    const quais = e.j.map((p, i) => (p || !jogando ? i : -1)).filter((i) => i >= 0);
+    const onde = emVolta(quais, lado);
     troca(
-      this.q('.un-outros'),
-      ordem
+      this.q('.mc-lugares'),
+      quais
         .map((i) => {
           const p = e.j[i];
-          if (!p) return jogando ? '' : '<div class="un-outro livre"><span>livre</span></div>';
+          const eu = i === lado;
           const q = e.qtd[i] || 0;
-          const leque = jogando ? `<div class="un-leque">${Array(Math.min(q, 7)).fill('<i></i>').join('')}</div>` : '';
-          const acao = jogando && e.falta === i && lado >= 0 ? '<button class="btn small" type="button" data-a="pegar" title="Não falou UNO: compra duas">Pegar!</button>' : '';
-          return `<div class="un-outro ${jogando && e.vez === i ? 'vez' : ''} ${e.fase === 'fim' && e.venceu === i ? 'venceu' : ''}" data-i="${i}" style="--c:${limpo(p.cor)}">${leque}<span>${limpo(p.nome)}</span><b>${jogando ? `${q} ${q === 1 ? 'carta' : 'cartas'}` : p.pontos ? `${numero(p.pontos)} ${p.pontos === 1 ? 'ponto' : 'pontos'}` : e.fase === 'mesa' ? '' : `ficou com ${q}`}</b>${acao}</div>`;
+          const pontos = p?.pontos ? numero(p.pontos) : '';
+          const extra = jogando && e.falta === i && lado >= 0 && !eu ? '<button class="btn small mc-pega" type="button" data-a="pegar" title="Não falou UNO: compra duas">Pegar!</button>' : '';
+          return lugar({ i, p, eu, onde: onde[i], vez: jogando && e.vez === i, classe: `${e.fase === 'fim' && e.venceu === i ? 'venceu' : ''} ${jogando && q === 1 ? 'uma' : ''}`, leque: jogando && !eu ? q : 0, costas: versoUno, conta: jogando ? q : pontos, extra, foto: fotoDe(this.casa, p), vago: lado < 0 ? 'Sentar' : 'livre' });
         })
         .join(''),
     );
     const centro = this.q('.un-centro');
     centro.hidden = e.fase === 'mesa';
+    this.q('.un-giro').hidden = !jogando;
     this.q('.un-vitrine').hidden = !centro.hidden;
     this.painel.classList.toggle('fim', e.fase === 'fim');
-    centro.style.setProperty('--c', CORES[e.cor]);
-    centro.dataset.dir = e.dir;
-    if (e.topo) troca(this.q('.un-topo'), carta(e.topo, e.topo[0] === 'x' ? 'pintada' : ''));
+    this.q('.mc-mesa').style.setProperty('--luz-mesa', centro.hidden ? '#5b8fd8' : CORES[e.cor]);
+    this.q('.mc-mesa').dataset.dir = e.dir;
+    if (e.topo) troca(this.q('.un-topo'), this.pilha.map(({ c, cor, n }) => `<span style="rotate:${torto(n)}deg;translate:${torto(n + 3, 7)}px ${torto(n + 5, 5)}px">${cartaUno(c, c[0] === 'x' ? cor : '')}</span>`).join(''));
     this.q('.un-monte small').textContent = e.monte;
     this.q('.un-monte').disabled = !this.minhaVez || e.comprou === lado;
     this.q('.un-monte').classList.toggle('chama', this.minhaVez && e.comprou !== lado && !this.mao.some((_, k) => this.serve(k)));
@@ -261,7 +242,7 @@ export class Uno {
     this.q('.un-modo').hidden = jogando || lado < 0;
     for (const b of this.painel.querySelectorAll('[data-modo]')) b.setAttribute('aria-pressed', b.dataset.modo === e.modo);
     this.q('.un-botoes').hidden = !jogando || lado < 0;
-    troca(this.q('.un-recado'), limpo(this.recado()));
+    troca(this.q('.mc-recado'), limpo(this.recado()));
     this.relogio.mostrar(jogando ? e.ate : 0, 25_000);
     this.mesa.mostrar(e, { vez: e.vez });
     this.casa.mudou();

@@ -32,6 +32,11 @@ export class Mesa {
     return e.j.findIndex((x) => x && x.id === eu);
   }
 
+  // Clicou numa cadeira livre: senta nela ou, para quem já está sentado, muda de lugar.
+  sentar(e, lado) {
+    this.casa.jogar(this.lado(e) < 0 ? 'sentar' : 'trocar', { lado });
+  }
+
   nomeDe(e, i) {
     if (!e.j[i]) return 'Quem saiu';
     return i === this.lado(e) ? 'Você' : e.j[i].nome;

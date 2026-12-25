@@ -8,11 +8,13 @@ import { PINGUIM, embaralhar, entre, inteiro, real, semAcento, sortear } from '.
 import { cobrinha, rastro, tinta } from './arena.js';
 import { golfe } from './golfe.js';
 import { ludo } from './ludo.js';
+import { mentiroso } from './mentiroso.js';
 import { existe } from './dicionario.js';
 import { CINCO, RITMOS } from './palavras.js';
 import { rabisco } from './rabisco.js';
 import { stop } from './stop.js';
 import { damas, xadrez } from './tabuleiros.js';
+import { truco } from './truco.js';
 import { uno } from './uno.js';
 import { xtudo } from './xtudo.js';
 
@@ -616,7 +618,7 @@ function golzinho(mesa) {
   };
 }
 
-const JOGOS = { quatro: quatroEmLinha, stop, letras: cincoLetras, rabisco, xtudo, invasores, batucada, gol: golzinho, uno, ludo, xadrez, damas, tinta, cobrinha, rastro, golfe };
+const JOGOS = { quatro: quatroEmLinha, stop, letras: cincoLetras, rabisco, xtudo, invasores, batucada, gol: golzinho, uno, ludo, xadrez, damas, tinta, cobrinha, rastro, golfe, truco, mentiroso };
 
 // ---------- as casas ----------
 
