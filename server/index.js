@@ -11,6 +11,7 @@ import express from 'express';
 import nodemailer from 'nodemailer';
 import { WebSocketServer } from 'ws';
 import { CHAO, ENTRADA, comodoDe, lugarDeChegada } from '../public/js/jogos/regras.js';
+import { embaralhar } from './ajudas.js';
 import { criarJogos } from './jogos.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -493,6 +494,7 @@ function mostrarComodo(p) {
   if (!p.comodo) return;
   for (const o of genteEm(lugarDe(p))) if (o !== p && o.pos) send(p.ws, { type: 'space:pos', id: o.id, pos: o.pos });
   jogos.entrar(p);
+  conferirPulo(lugarDe(p));
 }
 
 // A pessoa já saiu (de um cômodo, de uma sala de voz ou do site): arruma o que ficou para trás.
@@ -501,6 +503,7 @@ function saiuDoLugar(p, lugar) {
   if (comodo) jogos.sair(p, canal, comodo);
   // Cômodo vazio com o vídeo andando: pausa, para a pessoa voltar de onde parou.
   if (comodo && !genteEm(lugar).length && musics.get(lugar)?.playing) setPlaying(lugar, false);
+  conferirPulo(lugar);
   roomMaybeEmpty(canal);
 }
 
@@ -579,7 +582,7 @@ function esquecerVideos(lugar) {
 function musicOf(lugar) {
   let m = musics.get(lugar);
   if (!m) {
-    m = { queue: [], current: null, playing: false, position: 0, since: Date.now() };
+    m = { queue: [], current: null, playing: false, position: 0, since: Date.now(), votos: new Set() }; // votos: quem quer pular o atual (só na casa)
     musics.set(lugar, m);
   }
   return m;
@@ -589,18 +592,34 @@ function musicPosition(m) {
   return m.playing ? m.position + (Date.now() - m.since) / 1000 : m.position;
 }
 
-function musicState(m) {
-  return { queue: m.queue, current: m.current, playing: m.playing, position: musicPosition(m), serverTime: Date.now() };
+function musicState(m, lugar) {
+  return { queue: m.queue, current: m.current, playing: m.playing, position: musicPosition(m), serverTime: Date.now(), votos: [...m.votos], precisa: precisaParaPular(lugar) };
 }
 
 // Vai para todo mundo que enxerga a sala: a lista de canais mostra onde tem vídeo tocando.
 function broadcastMusic(lugar) {
-  broadcastChannel(canalDe(lugar), { type: 'music', channelId: lugar, music: musicState(musicOf(lugar)) });
+  broadcastChannel(canalDe(lugar), { type: 'music', channelId: lugar, music: musicState(musicOf(lugar), lugar) });
+}
+
+// Na casa, pular um vídeo é por votação: mais da metade de quem está no cômodo. No palco, um clique basta.
+function precisaParaPular(lugar) {
+  return Math.floor(genteEm(lugar).length / 2) + 1;
+}
+
+// Alguém votou, chegou ou saiu: confere quem ainda está no cômodo e pula se já há votos bastantes.
+function conferirPulo(lugar) {
+  const m = musics.get(lugar);
+  if (!m?.current || !m.votos.size) return;
+  const aqui = new Set(genteEm(lugar).map((p) => p.id));
+  for (const id of m.votos) if (!aqui.has(id)) m.votos.delete(id);
+  if (m.votos.size >= precisaParaPular(lugar)) playItem(lugar, m.queue.shift());
+  else broadcastMusic(lugar);
 }
 
 function playItem(lugar, item) {
   const m = musicOf(lugar);
   m.current = item || null;
+  m.votos.clear();
   m.position = 0;
   m.since = Date.now();
   m.playing = !!item;
@@ -1218,7 +1237,7 @@ function directoryFor(p) {
   return {
     servers: visible.map((s) => publicServer(s, p)),
     channels: [...channels.values()].filter((c) => ids.has(c.serverId) || (c.kind === 'dm' && c.members.includes(p.userId))).map(publicChannel),
-    musics: Object.fromEntries([...musics].filter(([lugar]) => ids.has(channels.get(canalDe(lugar))?.serverId)).map(([id, m]) => [id, musicState(m)])),
+    musics: Object.fromEntries([...musics].filter(([lugar]) => ids.has(channels.get(canalDe(lugar))?.serverId)).map(([id, m]) => [id, musicState(m, id)])),
   };
 }
 
@@ -1481,6 +1500,7 @@ function trocarModelo(c, modelo, p) {
   if (modelo === 'casa') for (const o of dentro) porNoComodo(o, ENTRADA);
   for (const lugar of [...musics.keys()]) if (canalDe(lugar) === c.id) esquecerVideos(lugar);
   if (video) {
+    video.votos.clear();
     musics.set(para, video);
     broadcastMusic(para);
   }
@@ -2046,8 +2066,44 @@ const handlers = {
 
   'music:skip'(p, msg) {
     // itemId evita pular dois vídeos quando duas pessoas clicam juntas
-    const m = musics.get(lugarDe(p));
-    if (m?.current && msg.itemId === m.current.id) playItem(lugarDe(p), m.queue.shift());
+    const lugar = lugarDe(p);
+    const m = musics.get(lugar);
+    if (!m?.current || msg.itemId !== m.current.id) return;
+    if (!p.comodo) return playItem(lugar, m.queue.shift());
+    // Na casa é um voto; clicar de novo tira.
+    if (m.votos.delete(p.id)) return broadcastMusic(lugar);
+    m.votos.add(p.id);
+    const falta = precisaParaPular(lugar) - m.votos.size;
+    if (m.votos.size === 1 && falta > 0 && m.avisado !== m.current.id) {
+      m.avisado = m.current.id;
+      broadcastLugar(lugar, { type: 'notice', text: `${p.name} quer pular este vídeo. Falta${falta === 1 ? '' : 'm'} ${falta} voto${falta === 1 ? '' : 's'}.` });
+    }
+    conferirPulo(lugar);
+  },
+
+  // Arrastaram um vídeo da fila: ele fica antes do vídeo `before` (null = no fim).
+  'music:move'(p, msg) {
+    const lugar = lugarDe(p);
+    const m = musics.get(lugar);
+    const item = m?.queue.find((x) => x.id === msg.itemId);
+    if (!item || msg.before === item.id) return;
+    const resto = m.queue.filter((x) => x !== item);
+    const at = msg.before ? resto.findIndex((x) => x.id === msg.before) : resto.length;
+    // O vídeo de referência já saiu da fila: não mexe em nada, e quem arrastou volta a ver a ordem certa.
+    if (at >= 0) {
+      resto.splice(at, 0, item);
+      m.queue.splice(0, m.queue.length, ...resto);
+    }
+    broadcastMusic(lugar);
+  },
+
+  'music:shuffle'(p) {
+    const lugar = lugarDe(p);
+    const m = musics.get(lugar);
+    if (!m || m.queue.length < 2) return;
+    m.queue.splice(0, m.queue.length, ...embaralhar(m.queue));
+    broadcastMusic(lugar);
+    broadcastLugar(lugar, { type: 'notice', text: `${p.name} embaralhou a fila.` });
   },
 
   'music:seek'(p, msg) {

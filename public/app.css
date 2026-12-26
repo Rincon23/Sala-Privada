@@ -2014,8 +2014,19 @@ input[type="range"] { accent-color: var(--accent); width: 100%; margin: 0; }
 .inline-form { display: flex; gap: 8px; margin-top: 16px; }
 .section-title { font-size: 14px; color: var(--muted); font-weight: 600; margin: 20px 0 8px; }
 .queue { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
-.queue li { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: var(--radius-sm); background: var(--panel); }
-.queue img { width: 68px; aspect-ratio: 16 / 9; border-radius: 7px; object-fit: cover; background: var(--panel-3); flex: none; }
+.queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 8px; min-height: 34px; }
+.queue-head .section-title { margin: 0; }
+.music-votos { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.round.votei, .icon-btn.votei { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.queue-item { list-style: none; display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: var(--radius-sm); background: var(--panel); }
+.queue .queue-item { position: relative; cursor: grab; -webkit-touch-callout: none; user-select: none; }
+.queue-item.drop-before::after, .queue-item.drop-after::after { content: ""; position: absolute; left: 4px; right: 4px; height: 2px; border-radius: 2px; background: var(--accent); }
+.queue-item.drop-before::after { top: -4px; }
+.queue-item.drop-after::after { bottom: -4px; }
+.queue-grip { flex: none; display: grid; place-items: center; width: 22px; height: 38px; margin-right: -6px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint); cursor: grab; }
+.queue-grip:hover { color: var(--text); }
+.queue-grip .i { width: 16px; height: 16px; }
+.queue-item img { width: 68px; aspect-ratio: 16 / 9; border-radius: 7px; object-fit: cover; background: var(--panel-3); flex: none; }
 .queue-main { flex: 1; min-width: 0; }
 .queue-title { font-size: 14px; font-weight: 550; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .queue-by { font-size: 12.5px; color: var(--faint); }

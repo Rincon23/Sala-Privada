@@ -5247,18 +5247,101 @@ function renderMusic() {
   $('#mini-title').textContent = current?.title || '';
   $('#queue-count').textContent = m?.queue.length ? `(${m.queue.length})` : '';
   $('#queue-empty').hidden = !!m?.queue.length;
+  renderVotos(m);
+  renderQueue();
+  renderMusicProgress();
+}
+
+// Na casa, pular é por votação: o botão fica aceso para quem votou e mostra quantos votos já há.
+function renderVotos(m) {
+  const votos = m?.current && ehCasa() ? m.votos?.length || 0 : 0;
+  const votei = votos > 0 && m.votos.includes(state.me?.id);
+  const conta = `${votos} de ${m?.precisa}`;
+  const titulo = !ehCasa() ? 'Próximo vídeo' : votei ? `Tirar o voto para pular (${conta})` : `Votar para pular${votos ? ` (${conta})` : ''}`;
+  for (const button of [$('#music-skip'), $('#mini-skip')]) {
+    button.classList.toggle('votei', votei);
+    button.title = titulo;
+    button.setAttribute('aria-label', titulo);
+  }
+  $('#music-votos').hidden = !votos;
+  $('#music-votos').textContent = votos ? `${conta} votos` : '';
+}
+
+let queueDrag = null;
+let queueDrop = null; // { before } enquanto um vídeo é arrastado
+
+function renderQueue() {
+  if (queueDrag?.active) return; // refazer a lista soltaria o que está na mão; onEnd desenha de novo
+  const queue = state.music?.queue || [];
+  const focado = document.activeElement?.closest?.('.queue-grip')?.parentElement.dataset.id;
+  $('#queue-shuffle').hidden = queue.length < 2;
   $('#queue').replaceChildren(
-    ...(m?.queue || []).map((item) => {
+    ...queue.map((item) => {
       const li = document.createElement('li');
-      li.innerHTML = `<img alt="" loading="lazy"><div class="queue-main"><div class="queue-title"></div><div class="queue-by"></div></div><button class="icon-btn sm" type="button" aria-label="Tirar da fila">${icon('x')}</button>`;
+      li.className = 'queue-item';
+      li.dataset.id = item.id;
+      li.innerHTML = `<button class="queue-grip" type="button" title="Arraste para mudar a ordem (ou use as setas ↑ e ↓)">${icon('grip')}</button><img alt="" loading="lazy" draggable="false"><div class="queue-main"><div class="queue-title"></div><div class="queue-by"></div></div><button class="icon-btn sm" type="button" aria-label="Tirar da fila">${icon('x')}</button>`;
+      $('.queue-grip', li).setAttribute('aria-label', `Mudar a ordem de ${item.title}`);
       $('img', li).src = `https://i.ytimg.com/vi/${item.videoId}/mqdefault.jpg`;
       $('.queue-title', li).textContent = item.title;
       $('.queue-by', li).textContent = `colocado por ${item.by}`;
-      $('button', li).dataset.remove = item.id;
+      $('.icon-btn', li).dataset.remove = item.id;
       return li;
     }),
   );
-  renderMusicProgress();
+  if (focado) $(`#queue [data-id="${focado}"] .queue-grip`)?.focus();
+}
+
+function clearQueueMarks() {
+  for (const el of $$('#queue .drop-before, #queue .drop-after')) el.classList.remove('drop-before', 'drop-after');
+}
+
+function bindQueueDrag() {
+  queueDrag = makeDraggable($('#queue').closest('.panel'), {
+    selector: '.queue-item',
+    canDrag: (el, e) => !e.target.closest('[data-remove]') && state.music?.queue.length > 1,
+    onMove(el, x, y) {
+      clearQueueMarks();
+      const rows = $$('#queue .queue-item').filter((r) => r !== el);
+      const next = rows.find((r) => {
+        const box = r.getBoundingClientRect();
+        return y < box.top + box.height / 2;
+      });
+      if (next) next.classList.add('drop-before');
+      else rows.at(-1)?.classList.add('drop-after');
+      queueDrop = { before: next?.dataset.id || null };
+    },
+    onDrop: (el) => queueDrop && moveInQueue(el.dataset.id, queueDrop.before),
+    onEnd() {
+      queueDrop = null;
+      renderQueue();
+    },
+  });
+  // Pelo teclado: com o foco na alça, as setas sobem e descem o vídeo.
+  $('#queue').addEventListener('keydown', (e) => {
+    const id = e.target.closest('.queue-grip')?.parentElement.dataset.id;
+    if (!id || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation(); // senão o boneco da casa anda junto
+    const { queue } = state.music;
+    const i = queue.findIndex((x) => x.id === id);
+    if (e.key === 'ArrowUp' ? i > 0 : i < queue.length - 1) moveInQueue(id, queue[e.key === 'ArrowUp' ? i - 1 : i + 2]?.id || null);
+  });
+}
+
+function moveInQueue(itemId, before) {
+  const queue = state.music?.queue;
+  const item = queue?.find((x) => x.id === itemId);
+  if (!item) return;
+  const list = queue.filter((x) => x !== item);
+  const at = before ? list.findIndex((x) => x.id === before) : list.length;
+  if (at < 0) return;
+  list.splice(at, 0, item);
+  if (list.every((x, i) => x === queue[i])) return;
+  // Já mostra na ordem nova; o servidor confirma para todo mundo.
+  state.music.queue = list;
+  renderQueue();
+  send({ type: 'music:move', itemId, before });
 }
 
 // O vídeo aparece num lugar só: a tela do cômodo, um quadro do palco ou o painel.
@@ -6075,6 +6158,8 @@ function bindRoomUi() {
     const b = e.target.closest('[data-remove]');
     if (b) send({ type: 'music:remove', itemId: b.dataset.remove });
   });
+  $('#queue-shuffle').addEventListener('click', () => send({ type: 'music:shuffle' }));
+  bindQueueDrag();
   bindSettings();
   bindDrop();
   bindRail();
