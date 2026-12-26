@@ -3,7 +3,7 @@
 import { carta } from './cartas.js';
 import { MUNDOS, VOLTA } from './golfe-campos.js';
 import { GOLFE } from './golfe-regras.js';
-import { CHAPA, COBRA, INSTRUMENTOS, LETRAS, PASSOS, RASTRO, TINTA } from './regras.js';
+import { CHAPA, COBRA, INSTRUMENTOS, LETRAS, PASSOS, QUEMSOU, RASTRO, SINTONIA, TELEFONE, TINTA } from './regras.js';
 import { SINUCA } from './sinuca-regras.js';
 import { META as META_TRUCO, NOMES_MANILHAS } from './truco-regras.js';
 import { cartaUno } from './uno-cartas.js';
@@ -416,6 +416,48 @@ export const AJUDA = {
     ],
     teclado: `${k('1')} a ${k('5')} marcam as cartas e ${k('Enter')} joga. ${k('M')} chama de mentiroso. ${k('Enter')} também puxa o gatilho.`,
     toque: 'Toque nas cartas para marcar e depois no botão de jogar.',
+  },
+  sintonia: {
+    meta: 'Leiam o pensamento um do outro: ponham o ponteiro onde a pista manda.',
+    partes: [
+      ['Como se joga', [
+        'A cada rodada aparece uma régua entre dois extremos, como “Frio” e “Quente”. Uma pessoa vê onde está o alvo.',
+        'Ela escreve uma pista que fique bem naquele ponto. Alvo quase no quente? “Café”. No meio? “Banho de piscina”.',
+        'Os outros conversam por voz e arrastam o ponteiro, que é um só para todos. Quem deu a pista não pode ajudar.',
+        'Toque em <b>É aqui!</b> quando concordar. Fecha com mais da metade de acordo, e mexer no ponteiro zera a conta.',
+        `Quem dá a pista tem ${s(SINTONIA.pista)}, e pode trocar a régua uma vez. Os outros têm ${s(SINTONIA.ajuste)}.`,
+      ]],
+      ['Pontos', [`No centro do alvo: <b>4</b>. Ao lado: <b>3</b>. Na beirada: <b>2</b>.`, `Todo mundo joga junto. São ${SINTONIA.rodadas} rodadas, e o melhor resultado vira o recorde da casa.`]],
+    ],
+    teclado: `${k('←', '→')} mexem o ponteiro, e com ${k('Shift')} ele anda devagar. Ou arraste com o mouse.`,
+    toque: 'Arraste o ponteiro com o dedo.',
+  },
+  quemsou: {
+    meta: 'Descubra o que está escrito no papel da sua testa.',
+    partes: [
+      ['Como se joga', [
+        'Todo mundo vê o papel de todo mundo, menos o próprio.',
+        'Na sua vez, pergunte em voz alta algo que dê para responder com sim ou não: “Eu sou de verdade?”, “Eu canto?”.',
+        `Os outros respondem nos botões, e vale a maioria. Depois da primeira resposta, o resto tem ${s(QUEMSOU.resto)}.`,
+        'Deu <b>sim</b> ou <b>mais ou menos</b>: pergunte de novo. Deu <b>não</b>: a vez passa.',
+        'Acha que já sabe? Escreva o nome e chute. Se errar, a vez passa. Um errinho de digitação não atrapalha.',
+        `Jogam até ${QUEMSOU.max} pessoas. Cada vez dura até ${s(QUEMSOU.vez)}.`,
+      ]],
+      ['Os papéis', ['Escolham um tema para o jogo sortear ou <b>A gente escreve</b>: cada um escreve o papel de outra pessoa. Quem não escrever a tempo deixa um sorteado.']],
+    ],
+  },
+  telefone: {
+    meta: 'Escreva, desenhe e adivinhe. A graça é ver no que a frase virou.',
+    partes: [
+      ['Como se joga', [
+        'Cada um escreve uma frase, e todas as folhas passam para o lado.',
+        'Quem recebe uma frase desenha. Quem recebe um desenho diz o que está vendo, sem saber qual era a frase.',
+        'As folhas rodam até passar por todo mundo.',
+        `São ${s(TELEFONE.frase)} para a frase, ${s(TELEFONE.desenho)} para o desenho e ${s(TELEFONE.descricao)} para dizer o que é. Se todos entregarem antes, já passa.`,
+        'No fim, vocês viram as páginas juntos. Não tem pontos.',
+      ]],
+      ['Falta gente?', [`Funciona com ${TELEFONE.min} a ${TELEFONE.max}. Com menos, os pinguins completam. Eles também fazem a parte de quem saiu ou não entregou nada.`]],
+    ],
   },
   sinuca: {
     meta: 'Mate todas as bolas do seu grupo e, por último, a 8.',

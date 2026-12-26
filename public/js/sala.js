@@ -398,6 +398,7 @@ export class Sala {
       <div class="b-camisa" aria-hidden="true"></div>
       <div class="b-cabeca"><div class="b-rosto"><i class="olho"></i><i class="olho"></i><i class="boca"></i></div><div class="b-lente" hidden><video autoplay playsinline muted></video></div></div>
       <button class="b-assistir" type="button" hidden></button>
+      <div class="b-papel" hidden></div>
       <div class="b-balao" hidden></div>
       <div class="b-nome"><span class="b-icones"></span><span class="b-texto"></span></div>`;
     const q = (s) => el.querySelector(s);
@@ -405,7 +406,7 @@ export class Sala {
     const b = {
       id: p.id, el, comodo: this.comodo, pos: { ...pos }, x: assento ? assento[0] : pos.x, z: assento ? assento[1] : pos.z, y: assento ? assento[2] : 0,
       rota: [], fase: 0, nivel: 0, ar: semPressa() || !this.visivel ? 0 : 2.4, vy: 0, estica: 1, ix: 0, iz: 0, vida: this.visivel ? 0 : 1, cor: hexLinear(p.color), ox: 0, oy: 0,
-      cabeca: q('.b-cabeca'), rosto: q('.b-rosto'), camisa: q('.b-camisa'), assistir: q('.b-assistir'), lente: q('.b-lente'), video: q('video'), balao: q('.b-balao'), nome: q('.b-texto'), icones: q('.b-icones'), etiqueta: q('.b-nome'),
+      cabeca: q('.b-cabeca'), rosto: q('.b-rosto'), camisa: q('.b-camisa'), assistir: q('.b-assistir'), lente: q('.b-lente'), video: q('video'), balao: q('.b-balao'), papel: q('.b-papel'), nome: q('.b-texto'), icones: q('.b-icones'), etiqueta: q('.b-nome'),
       olhaPara: null, trocaOlhar: 0,
     };
     el.style.setProperty('--pisca', `${-Math.random() * 5}s`);
@@ -444,6 +445,9 @@ export class Sala {
       b.camisa.style.backgroundImage = p.avatar ? `url("${p.avatar}")` : '';
       b.camisa.textContent = p.avatar ? '' : [...p.name.trim()][0]?.toUpperCase() || '';
     }
+    const papel = this.ctx.papel(p.id);
+    b.papel.hidden = papel === null;
+    b.papel.textContent = papel ?? '';
     const live = this.ctx.live(p.id);
     b.assistir.hidden = !live;
     if (live && b.live !== live.html) {

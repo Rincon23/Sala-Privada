@@ -15,6 +15,18 @@ export const entre = (v, a, b) => Math.max(a, Math.min(b, v));
 export const real = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 export const inteiro = (v, a, b) => (Number.isInteger(v) && v >= a && v <= b ? v : null);
 
+// Um pedaço de traço que veio do app (Rabisco e Telefone sem fio), conferido. null = não serve.
+const FORMAS = ['balde', 'reta', 'caixa', 'bola'];
+export function lerTraco(m) {
+  const pts = Array.isArray(m.pts) ? m.pts.slice(0, 240).map(Number) : [];
+  const forma = FORMAS.includes(m.forma) ? m.forma : undefined;
+  const id = String(m.id ?? '').slice(0, 24);
+  if (!id || pts.length < 2 || pts.length % 2 || pts.some((v) => !Number.isFinite(v))) return null;
+  if (forma && pts.length !== (forma === 'balde' ? 2 : 4)) return null;
+  const cor = /^#[0-9a-f]{6}$/i.test(m.cor) ? m.cor : '#1b1b1f';
+  return { id, cor, larg: entre(Number(m.larg) || 6, 2, 60), forma, pts: pts.map((v) => Math.round(entre(v, -20, 1020))) };
+}
+
 // O Pinguim que mora em cima da geladeira: completa as partidas quando falta gente.
 export const PINGUIM = { id: 'pinguim', nome: 'Pinguim', cor: '#7fb7e6' };
 

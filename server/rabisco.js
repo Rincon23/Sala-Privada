@@ -3,7 +3,7 @@
 // Sem jogo, a tela é de todo mundo. Com uma pessoa só, ou se preferirem, quem desenha é o Pinguim.
 //
 // livre -> escolhendo -> valendo -> fim (mostra a palavra) -> escolhendo -> ... -> podio
-import { PINGUIM, distancia, embaralhar, entre, inteiro, semAcento, sortear } from './ajudas.js';
+import { PINGUIM, distancia, embaralhar, inteiro, lerTraco, semAcento, sortear } from './ajudas.js';
 import { DESENHOS_DO_PINGUIM } from './desenhos.js';
 import { TOPICOS } from './palavras.js';
 
@@ -12,7 +12,6 @@ const T = TEMPOS_RABISCO;
 export const META = 60;
 const DICAS = 3;
 const PONTOS_MAX = 60_000;
-const FORMAS = ['balde', 'reta', 'caixa', 'bola'];
 
 const desenhoDe = (palavra) => DESENHOS_DO_PINGUIM.find((d) => d.palavra === palavra);
 const GERAL = { id: 'geral', nome: 'De tudo um pouco', icone: 'estrela', palavras: [...new Set(TOPICOS.filter((x) => x.id !== 'jogos').flatMap((x) => x.palavras))] };
@@ -176,15 +175,10 @@ export function rabisco(mesa) {
   const podeDesenhar = (p) => e.fase === 'livre' || (e.fase === 'valendo' && e.quem === p.id);
 
   function riscar(p, m) {
-    const pts = Array.isArray(m.pts) ? m.pts.slice(0, 240).map(Number) : [];
-    const forma = FORMAS.includes(m.forma) ? m.forma : undefined;
-    const id = String(m.id ?? '').slice(0, 24);
-    if (!id || pts.length < 2 || pts.length % 2 || pts.some((v) => !Number.isFinite(v))) return;
-    if (forma && pts.length !== (forma === 'balde' ? 2 : 4)) return;
+    const t = lerTraco(m);
+    if (!t) return;
     riscou = true;
-    const cor = /^#[0-9a-f]{6}$/i.test(m.cor) ? m.cor : '#1b1b1f';
-    const larg = entre(Number(m.larg) || 6, 2, 60);
-    const limpos = pts.map((v) => Math.round(entre(v, -20, 1020)));
+    const { id, cor, larg, forma, pts: limpos } = t;
     const atual = forma ? null : tracos.findLast((t) => t.id === id && t.de === p.id);
     if (atual) atual.pts.push(...limpos);
     else tracos.push({ id, de: p.id, cor, larg, forma, pts: limpos });

@@ -12,16 +12,19 @@ import { CincoLetras } from './letras.js';
 import { Ludo } from './ludo.js';
 import { Mentiroso } from './mentiroso.js';
 import { QuatroEmLinha } from './quatro.js';
+import { QuemSou } from './quemsou.js';
 import { Rabisco } from './rabisco.js';
 import { JOGOS, cabem, comodoDe, jogosDe } from './regras.js';
+import { Sintonia } from './sintonia.js';
 import { Sinuca } from './sinuca.js';
 import { Stop } from './stop.js';
 import { Damas, Xadrez } from './tabuleiro.js';
+import { Telefone } from './telefone.js';
 import { Truco } from './truco.js';
 import { Uno } from './uno.js';
 import { XTudo } from './xtudo.js';
 
-const CLASSES = { quatro: QuatroEmLinha, stop: Stop, letras: CincoLetras, rabisco: Rabisco, xtudo: XTudo, invasores: Invasores, batucada: Batucada, gol: Golzinho, uno: Uno, ludo: Ludo, xadrez: Xadrez, damas: Damas, tinta: GuerraDeTinta, cobrinha: Cobrinha, rastro: Rastro, golfe: Minigolfe, truco: Truco, mentiroso: Mentiroso, sinuca: Sinuca };
+const CLASSES = { quatro: QuatroEmLinha, stop: Stop, letras: CincoLetras, rabisco: Rabisco, xtudo: XTudo, invasores: Invasores, batucada: Batucada, gol: Golzinho, uno: Uno, ludo: Ludo, xadrez: Xadrez, damas: Damas, tinta: GuerraDeTinta, cobrinha: Cobrinha, rastro: Rastro, golfe: Minigolfe, truco: Truco, mentiroso: Mentiroso, sinuca: Sinuca, sintonia: Sintonia, quemsou: QuemSou, telefone: Telefone };
 
 export class Jogos {
   // app: { send, eu, gente, agora, audio, aviso, festejar, volume, camera, ligarCamera, aoMudar }
@@ -232,6 +235,11 @@ export class Jogos {
       if (b) return b;
     }
     return null;
+  }
+
+  // O papel na testa de alguém, no Quem sou eu?.
+  papel(id) {
+    return this.mesa('quemsou')?.jogo.papel(id) ?? null;
   }
 
   batida() {

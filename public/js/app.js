@@ -2723,6 +2723,7 @@ function criarSala() {
     assistir,
     jogando: () => !!jogos?.aberto,
     bola: () => jogos?.bola || null,
+    papel: (pid) => jogos?.papel(pid) ?? null,
     batida: () => jogos?.batida() ?? null,
     brilhoDoJogo: () => jogos?.brilho() || null,
     mover(pos) {

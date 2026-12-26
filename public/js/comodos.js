@@ -1092,7 +1092,7 @@ export const PLANTAS = {
       { p: [-4.45, 1.3, -3.1], cor: [1, 0.42, 0.3], f: 1.1, r: 4.2, sempre: true, halo: [1.2, -3.6, 1.0, 0.3] },
       { p: [0.4, 3.6, -3.4], cor: [1, 0.86, 0.66], f: 1.2, r: 6 },
     ],
-    pecas: { sinuca: { x0: -1.5, x1: 1.5, y0: 0.84, y1: 1.02, z: 1.0 } },
+    pecas: { sinuca: { x0: -1.5, x1: 1.5, y0: 0.84, y1: 1.02, z: 1.0 }, sintonia: { x0: -0.5, x1: 1.2, y0: 1.82, y1: 2.98, z: -4.4 }, quemsou: { x0: 4.2, x1: 4.9, y0: 1.05, y1: 1.4, z: 1.75 } },
   },
   quarto: {
     monta: quarto, casca: { cor: '#d3d6ee', janelas: [JANELA_E], portas: [1] }, parede: 1,
@@ -1128,7 +1128,7 @@ export const PLANTAS = {
       { p: [2.4, 3.1, 2.5], cor: ABAJUR, f: 4.2, r: 9.5, sombra: true, halo: [3.2, 2.6, 1.3, 0.34] },
       { p: [0, 3.6, -1.2], cor: [1, 0.9, 0.76], f: 2.2, r: 7, sombra: true },
     ],
-    pecas: { rabisco: { x0: -1.1, x1: 1.1, y0: 0.85, y1: 2.5, z: -0.92 }, tinta: { x0: 1.62, x1: 2.98, y0: 0.2, y1: 1.04, z: -2.93 } },
+    pecas: { rabisco: { x0: -1.1, x1: 1.1, y0: 0.85, y1: 2.5, z: -0.92 }, tinta: { x0: 1.62, x1: 2.98, y0: 0.2, y1: 1.04, z: -2.93 }, telefone: { x0: 3.35, x1: 4.2, y0: 0.82, y1: 1.4, z: 1.3 } },
   },
   cozinha: {
     monta: cozinha, casca: { piso: MAT.ladrilho, cor: '#f1e6d0', janelas: [JANELA_D], portas: [-1, 1] }, parede: 4,

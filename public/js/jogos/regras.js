@@ -5,21 +5,22 @@
 export const COMODOS = [
   { id: 'quarto', nome: 'Quarto', icone: 'bed', jogos: ['quatro', 'uno', 'ludo'] },
   { id: 'biblioteca', nome: 'Biblioteca', icone: 'books', jogos: ['stop', 'letras', 'xadrez'] },
-  { id: 'atelie', nome: 'Ateliê', icone: 'brush', jogos: ['rabisco', 'tinta'] },
+  { id: 'atelie', nome: 'Ateliê', icone: 'brush', jogos: ['rabisco', 'tinta', 'telefone'] },
   { id: 'cozinha', nome: 'Cozinha', icone: 'pot', jogos: ['xtudo', 'cobrinha'] },
   { id: 'sala', nome: 'Sala', icone: 'sofa', jogos: ['invasores', 'damas', 'mentiroso'] },
   { id: 'cinema', nome: 'Cinema', icone: 'film', jogos: [] },
-  { id: 'salao', nome: 'Salão', icone: 'bola8', jogos: ['sinuca'] },
+  { id: 'salao', nome: 'Salão', icone: 'bola8', jogos: ['sinuca', 'sintonia', 'quemsou'] },
   { id: 'estudio', nome: 'Estúdio', icone: 'music', jogos: ['batucada', 'rastro'] },
   { id: 'quintal', nome: 'Quintal', icone: 'ball', jogos: ['gol', 'golfe', 'truco'] },
 ];
 export const JOGOS = {
   quatro: 'Quatro em linha', stop: 'STOP', letras: 'Cinco letras', rabisco: 'Rabisco', xtudo: 'X-tudo', invasores: 'Invasores', batucada: 'Batucada', gol: 'Golzinho',
   uno: 'Uno', ludo: 'Ludo', xadrez: 'Xadrez', damas: 'Damas', tinta: 'Guerra de tinta', cobrinha: 'Cobrinha', rastro: 'Rastro', golfe: 'Minigolfe', truco: 'Truco', mentiroso: 'Mentiroso', sinuca: 'Sinuca',
+  sintonia: 'Sintonia', quemsou: 'Quem sou eu?', telefone: 'Telefone sem fio',
 };
 // Quantas pessoas jogam ao mesmo tempo. Sem limite: todo o cômodo joga junto.
 // Nos de cadeira, os pinguins completam quando falta gente.
-const CABEM = { quatro: '1 a 4', xtudo: '1 a 4', invasores: '1 a 4', xadrez: '2', damas: '2', ludo: '4', tinta: '4', uno: '2 a 6', cobrinha: '2 a 6', rastro: '2 a 6', golfe: '1 a 6', truco: '2 ou 4', mentiroso: '2 a 4', sinuca: '2 a 4' };
+const CABEM = { quatro: '1 a 4', xtudo: '1 a 4', invasores: '1 a 4', xadrez: '2', damas: '2', ludo: '4', tinta: '4', uno: '2 a 6', cobrinha: '2 a 6', rastro: '2 a 6', golfe: '1 a 6', truco: '2 ou 4', mentiroso: '2 a 4', sinuca: '2 a 4', sintonia: '2 ou mais', quemsou: '2 a 8', telefone: '3 a 8' };
 // Outros jeitos de jogar um jogo que já existe: na aba Jogos eles aparecem ao lado dele e abrem direto.
 export const JEITOS = { dueto: { nome: 'Dueto', jogo: 'letras', modo: 2 }, quarteto: { nome: 'Quarteto', jogo: 'letras', modo: 4 } };
 // Cinco letras: quantos chutes para cada quantidade de palavras (os mesmos do Termo, do Dueto e do Quarteto).
@@ -208,3 +209,11 @@ const [TC, TL] = [28, 17];
 const moveis = [];
 for (const [c0, l0, w, h] of [[6, 4, 3, 1], [19, 4, 3, 1], [6, 12, 3, 1], [19, 12, 3, 1], [12, 7, 1, 3], [15, 7, 1, 3], [3, 7, 1, 3], [24, 7, 1, 3]]) for (let l = 0; l < h; l++) for (let c = 0; c < w; c++) moveis.push((l0 + l) * TC + c0 + c);
 export const TINTA = { cols: TC, lins: TL, tique: 130, dura: 75_000, efeito: 5000, muros: moveis, saidas: [[1, 1, 1], [TC - 2, 1, 3], [1, TL - 2, 1], [TC - 2, TL - 2, 3]] };
+
+// ---------- sintonia, quem sou eu e telefone sem fio: os tempos (em ms) e os tamanhos ----------
+
+// faixas: [meia largura no mostrador de 0 a 100, pontos], da mais larga para a mais estreita.
+export const SINTONIA = { rodadas: 8, pista: 75_000, ajuste: 120_000, revelada: 12_000, faixas: [[13, 2], [8, 3], [3, 4]] };
+export const pontosSintonia = (alvo, pos) => SINTONIA.faixas.findLast(([meia]) => Math.abs(alvo - pos) <= meia)?.[1] || 0;
+export const QUEMSOU = { max: 8, escrever: 60_000, vez: 75_000, resto: 8000 };
+export const TELEFONE = { min: 3, max: 8, letras: 80, frase: 60_000, desenho: 90_000, descricao: 50_000 };

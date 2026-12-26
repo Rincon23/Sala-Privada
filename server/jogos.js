@@ -12,7 +12,10 @@ import { mentiroso } from './mentiroso.js';
 import { existe } from './dicionario.js';
 import { CINCO, RITMOS } from './palavras.js';
 import { rabisco } from './rabisco.js';
+import { quemSou } from './quemsou.js';
+import { sintonia } from './sintonia.js';
 import { sinuca } from './sinuca.js';
+import { telefone } from './telefone.js';
 import { stop } from './stop.js';
 import { damas, xadrez } from './tabuleiros.js';
 import { truco } from './truco.js';
@@ -632,7 +635,7 @@ function golzinho(mesa) {
   };
 }
 
-const JOGOS = { quatro: quatroEmLinha, stop, letras: cincoLetras, rabisco, xtudo, invasores, batucada, gol: golzinho, uno, ludo, xadrez, damas, tinta, cobrinha, rastro, golfe, truco, mentiroso, sinuca };
+const JOGOS = { quatro: quatroEmLinha, stop, letras: cincoLetras, rabisco, xtudo, invasores, batucada, gol: golzinho, uno, ludo, xadrez, damas, tinta, cobrinha, rastro, golfe, truco, mentiroso, sinuca, sintonia, quemsou: quemSou, telefone };
 
 // ---------- as casas ----------
 
