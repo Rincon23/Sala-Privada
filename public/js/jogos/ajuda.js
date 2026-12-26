@@ -3,7 +3,7 @@
 import { carta } from './cartas.js';
 import { MUNDOS, VOLTA } from './golfe-campos.js';
 import { GOLFE } from './golfe-regras.js';
-import { CHAPA, COBRA, INSTRUMENTOS, LETRAS, PASSOS, QUEMSOU, RASTRO, SINTONIA, TELEFONE, TINTA } from './regras.js';
+import { CHAPA, COBRA, IMPOSTOR, INSTRUMENTOS, LETRAS, PASSOS, QUEMSOU, RASTRO, SINTONIA, TELEFONE, TINTA } from './regras.js';
 import { SINUCA } from './sinuca-regras.js';
 import { META as META_TRUCO, NOMES_MANILHAS } from './truco-regras.js';
 import { cartaUno } from './uno-cartas.js';
@@ -474,6 +474,47 @@ export const AJUDA = {
     ],
     teclado: `Mire com o mouse, segure, puxe para trás e solte. Ou mire com ${k('←', '→')}, escolha a força com ${k('↑', '↓')} e bata com ${k('Espaço')}. ${k('Shift')} mira mais devagar.`,
     toque: 'Arraste na mesa para mirar. Depois puxe o taco ao lado e solte para bater.',
+  },
+  domino: {
+    meta: 'Fique sem nenhuma pedra antes dos outros.',
+    partes: [
+      ['Como se joga', [
+        'Cada um recebe sete pedras. Quem tem a <b>maior carroça</b> (a pedra de dois números iguais) abre com ela.',
+        'Na sua vez, encaixe uma pedra em uma das duas pontas da fileira: os números que se encostam têm que ser iguais.',
+        'Se a pedra serve nas duas pontas, você escolhe em qual vai.',
+        'Não tem pedra que sirva? <b>Compre</b> do monte até achar uma. Acabou o monte, você passa a vez.',
+        'De quatro pessoas não há monte: todas as 28 pedras são distribuídas.',
+        PINGUINS,
+      ]],
+      ['Quem ganha', [
+        'Quem baixar a última pedra <b>bate</b> e leva 1 ponto.',
+        'Se ninguém mais consegue jogar, a mesa <b>fecha</b>: ganha quem tiver menos pontos na mão, somando as bolinhas. Empatou, o ponto vai para todos os empatados.',
+      ]],
+    ],
+    teclado: `${k('←', '→')} escolhem a pedra (ou a ponta) e ${k('Enter')} joga. ${k('C')} compra do monte.`,
+    toque: 'Toque na pedra para jogar. Se ela servir nas duas pontas, toque na ponta que quiser.',
+  },
+  impostor: {
+    meta: 'Descubra quem não sabe a palavra. Se for você, disfarce.',
+    partes: [
+      ['Como se joga', [
+        'Todo mundo na roda recebe a <b>mesma palavra</b>, menos um: o impostor, que só fica sabendo o tema.',
+        `Um de cada vez dá uma dica <b>em voz alta</b>, em até ${s(IMPOSTOR.falar)}. Quem está sem microfone pode escrever. Só não vale dizer a palavra.`,
+        'Dica fácil demais entrega a palavra ao impostor. Dica estranha demais faz os outros desconfiarem de você.',
+        `Depois das dicas vem a votação: conversem e toquem em quem parece estar fingindo. Dá para mudar o voto até todo mundo votar ou acabarem os ${s(IMPOSTOR.votar)}.`,
+        'Se o mais votado for o impostor, ele foi pego. Deu empate, ele escapa.',
+      ]],
+      ['Os pontos', [
+        'Votou no impostor: <b>1 ponto</b>, mesmo que ele escape.',
+        'O impostor escapou: <b>2 pontos</b> para ele.',
+        'O impostor foi pego, mas descobriu a palavra entre oito: <b>1 ponto</b> para ele.',
+      ]],
+      ['Bom saber', [
+        `Precisa de pelo menos ${IMPOSTOR.min} pessoas de verdade: pinguim não sabe blefar falando.`,
+        'Quem está com a câmera ligada aparece no próprio cartão.',
+        'Vai mostrar a sua tela para alguém? Toque na palavra para escondê-la.',
+      ]],
+    ],
   },
 };
 

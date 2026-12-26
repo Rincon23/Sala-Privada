@@ -847,6 +847,22 @@ function cozinha(m) {
   m.caixa([-5.0, 0.42, 0.9], [0.34, 0.42, 0.62], 0.02, '#a9693f');
   for (let k = 0; k < 6; k++) m.caixa([-4.655, 0.12 + k * 0.13, 0.9], [0.012, 0.045, 0.56], 0.006, '#c58a57', solto);
   for (let k = 0; k < 7; k++) m.esfera([-5.0 + (k % 2) * 0.2 - 0.1, 0.9, 0.5 + k * 0.13], 0.09, k % 3 ? '#f5a524' : '#7dbb42', { seg: 12, ...solto });
+
+  // ---- a mesinha do dominó, com a partida pela metade: a fileira, a carroça atravessada e as pedras de quem joga, em pé ----
+  const [dx, dz] = [-3.6, 2.35];
+  mesa(m, dx, dz, 0.56, 0.52, 0.72, '#e2b04a', '#8a5f35');
+  m.caixa([dx, 0.732, dz], [0.49, 0.004, 0.45], 0.002, '#1f6a4d', solto);
+  const pedrinha = (x, z, gira) => {
+    const [c, s] = [Math.cos(gira), Math.sin(gira)];
+    m.caixa([dx + x, 0.75, dz + z], [0.052, 0.012, 0.104], 0.008, '#fbf6ea', { ry: gira, ...solto });
+    m.caixa([dx + x, 0.763, dz + z], [0.042, 0.0015, 0.005], 0, '#2b2320', { ry: gira, ...solto });
+    for (const [a, b] of [[-0.022, -0.075], [0.022, -0.03], [0, 0.052]]) m.caixa([dx + x + a * c + b * s, 0.763, dz + z - a * s + b * c], [0.011, 0.0015, 0.011], 0, '#2b2320', { ry: gira, ...solto });
+  };
+  const deitada = Math.PI / 2;
+  for (const [x, z, gira] of [[-0.31, -0.1, deitada], [-0.15, -0.1, 0], [0.01, -0.1, deitada], [0.23, -0.1, deitada], [0.3, 0.07, 0], [0.19, 0.23, deitada], [-0.03, 0.23, deitada]]) pedrinha(x, z, gira);
+  for (let i = 0; i < 4; i++) for (const [x, z] of [[-0.23, -0.34], [-0.25, 0.39]]) m.caixa([dx + x + i * 0.115, 0.837, dz + z], [0.05, 0.1, 0.014], 0.008, '#fbf6ea', { rx: z < 0 ? 0.12 : -0.12, ...solto });
+  banqueta(m, -3.6, 1.42, 0.52, '#d8593b');
+  banqueta(m, -4.55, 2.4, 0.52, '#3f7f72');
   pendente(m, -2.5, 3.2, 2.4, verm);
   pendente(m, 2.5, 3.2, 2.4, verm);
 }
@@ -912,6 +928,12 @@ function estudio(m) {
   m.caixa([4.5, 1.68, -4.0], [0.2, 0.03, 0.14], 0.01, '#15161c', solto);
   m.caixa([4.5, 2.1, -3.98], [0.66, 0.42, 0.04], 0.02, '#15161c', solto);
   for (const q of [-1, 1]) m.caixa([4.5 + q * 0.655, 2.1, -3.955], [0.012, 0.38, 0.03], 0.008, q < 0 ? '#ff4fa3' : '#3fd0ff', { mat: MAT.lampadinha, ...solto });
+
+  // ---- o cartaz de "procura-se" do Impostor: a página escreve por cima do papel ----
+  const [ix, iy] = [3.38, 2.78];
+  m.caixa([ix, iy, -4.46], [0.46, 0.66, 0.03], 0.012, '#4a2414', solto);
+  m.caixa([ix, iy, -4.425], [0.4, 0.6, 0.006], 0.002, '#ecd9ab', { rz: 0.012, ...solto });
+  for (const x of [-0.34, 0.34]) for (const y of [-0.54, 0.54]) m.esfera([ix + x, iy + y, -4.41], 0.022, '#c99a45', { seg: 8, ...solto });
 
   // ---- microfone ----
   m.torno([-1.75, 0, -0.9], [[0, 0], [0.17, 0], [0.16, 0.03], [0, 0.04]], '#23252c', { seg: 20 });
@@ -1132,14 +1154,14 @@ export const PLANTAS = {
   },
   cozinha: {
     monta: cozinha, casca: { piso: MAT.ladrilho, cor: '#f1e6d0', janelas: [JANELA_D], portas: [-1, 1] }, parede: 4,
-    assentos: [[-2.15, 0.5, 0.52], [2.15, 0.5, 0.52], [-0.9, 1.95, 0.52], [0.9, 1.95, 0.52]],
+    assentos: [[-2.15, 0.5, 0.52], [2.15, 0.5, 0.52], [-0.9, 1.95, 0.52], [0.9, 1.95, 0.52], [-3.6, 1.42, 0.52], [-4.55, 2.4, 0.52]],
     luzes: [
       { p: [-2.5, 3.05, 2.4], cor: ABAJUR, f: 4, r: 9.5, sombra: true, halo: [3.15, 2.5, 1.3, 0.34] },
       { p: [2.5, 3.05, 2.4], cor: ABAJUR, f: 4, r: 9.5, sombra: true, halo: [3.15, 2.5, 1.3, 0.34] },
       { p: [0.3, 2.9, -3.6], cor: [1, 0.82, 0.6], f: 1.7, r: 6.5 },
       { p: [-1.83, 0.45, -3.2], cor: [1, 0.48, 0.14], f: 0.75, r: 3, treme: true, sempre: true, halo: [0.4, -3.6, 0.6, 0.3] },
     ],
-    pecas: { xtudo: { x0: -0.56, x1: 0.56, y0: 0.85, y1: 1.9, z: 0.36 }, cobrinha: { x0: 3.18, x1: 3.82, y0: 1.1, y1: 1.5, z: -3.86 } },
+    pecas: { xtudo: { x0: -0.56, x1: 0.56, y0: 0.85, y1: 1.9, z: 0.36 }, cobrinha: { x0: 3.18, x1: 3.82, y0: 1.1, y1: 1.5, z: -3.86 }, domino: { x0: -4.12, x1: -3.08, y0: 0.74, y1: 1.0, z: 2.85 } },
   },
   estudio: {
     monta: estudio, casca: { cor: '#c79a6a', janelas: [JANELA_E], portas: [-1, 1] }, parede: 3,
@@ -1149,7 +1171,7 @@ export const PLANTAS = {
       { p: [-3.8, 1.3, -3.78], cor: ABAJUR, f: 2.6, r: 8, sombra: true, halo: [1.2, -3.8, 1.4, 0.32] },
       { p: [-4.7, 1.86, 3.5], cor: ABAJUR, f: 3, r: 9, sombra: true, halo: [1.88, 3.8, 1.7, 0.34] },
     ],
-    pecas: { batucada: { x0: -2.6, x1: 2.6, y0: 1.0, y1: 3.6, z: -4.38 }, rastro: { x0: 3.9, x1: 5.1, y0: 1.73, y1: 2.47, z: -3.93 } },
+    pecas: { batucada: { x0: -2.6, x1: 2.6, y0: 1.0, y1: 3.6, z: -4.38 }, rastro: { x0: 3.9, x1: 5.1, y0: 1.73, y1: 2.47, z: -3.93 }, impostor: { x0: 2.98, x1: 3.78, y0: 2.19, y1: 3.37, z: -4.4 } },
   },
   quintal: {
     monta: quintal, aberto: true, parede: 5,

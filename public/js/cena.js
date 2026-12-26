@@ -7,10 +7,11 @@
 // Os móveis de cada cômodo estão em comodos.js e as formas em malha.js.
 
 import { PLANTAS, construir, construirAosPoucos } from './comodos.js';
+import { CABECA, pessoa } from './figurino.js';
 import { MAT, Malha, SALA, SDF, TV, hexLinear, norma } from './malha.js';
 import { BOLA } from './jogos/regras.js';
 
-export { PLANTAS, SALA, TV, hexLinear };
+export { CABECA, PLANTAS, SALA, TV, hexLinear };
 export const CAMERA = { y: 16, z: 26 };
 export const VAO = 2 * SALA.x + 0.42; // de um cômodo ao do lado, com a parede
 
@@ -27,16 +28,6 @@ export function densidades(w, h, tela = window.devicePixelRatio || 1) {
   const base = Math.min(tela, 2, cabe(PIXELS_BASE));
   return { base, teto: Math.max(base, Math.min(2, tela * 1.5, cabe(PIXELS_TETO))) };
 }
-
-// Quem está em casa: um peão de corpo e cabeça redondos (o rosto é desenhado em cima, na página).
-function pessoa() {
-  const m = new Malha();
-  m.torno([0, 0, 0], [[0, 0], [0.2, 0.01], [0.27, 0.07], [0.3, 0.22], [0.28, 0.42], [0.2, 0.62], [0.12, 0.74], [0, 0.78]], [1, 1, 1], { seg: 28 });
-  m.esfera([0, 1.1, 0], 0.4, [1.35, 1.35, 1.35], { seg: 32 });
-  return m;
-}
-
-export const CABECA = { y: 1.1, r: 0.4 };
 
 function globo() {
   const m = new Malha();
@@ -658,6 +649,7 @@ export class Cena {
       return false;
     }
     this.peao = this.enviar(pessoa());
+    this.roupas = new Map(); // chave da peça -> o que já está na placa de vídeo
     this.globo = this.enviar(globo());
     this.telao = this.enviar(telao());
     this.bola = this.enviar(bola());
@@ -730,6 +722,12 @@ export class Cena {
     }
   }
 
+  // Cada chapéu ou roupa vai para a placa de vídeo na primeira vez que alguém aparece com ele.
+  roupa(f) {
+    if (!this.roupas.has(f.chave)) this.roupas.set(f.chave, this.enviar(f.malha));
+    return this.roupas.get(f.chave);
+  }
+
   // A capa do vídeo, para a TV mostrar enquanto o player não está em cima dela.
   mostrarCapa(img) {
     this.capa = img;
@@ -742,7 +740,7 @@ export class Cena {
   }
 
   // e: { t, clima, azulejo: { semente, cor, claro }, corte, disco, porte, vistas }
-  // vista: { comodo, desloca, pessoas, tv: { cores, forca, capa }, rola, portas, luzes, anel, marca, bola }
+  // vista: { comodo, desloca, pessoas (com as roupas de cada uma), tv: { cores, forca, capa }, rola, portas, luzes, anel, marca, bola }
   // Quase sempre é uma vista só; passando de um cômodo para o outro, são as duas lado a lado.
   desenhar(e) {
     if (!this.ok) return;
@@ -867,14 +865,22 @@ export class Cena {
       um('uPorte', 1);
     };
     // As pessoas primeiro: o que elas cobrem da casa nem é calculado.
-    gl.bindVertexArray(this.peao.vao);
     gente.forEach((q, i) => {
+      gl.bindVertexArray(this.peao.vao);
       gl.uniform4f(u.uModelo, q.x, q.y, q.z, q.estica);
       gl.uniform2f(u.uInclina, q.ix, q.iz);
       gl.uniform3fv(u.uTinta, q.cor);
       um('uPropria', i);
       um('uPorte', e.porte || 1);
       gl.drawElements(gl.TRIANGLES, this.peao.n, gl.UNSIGNED_INT, 0);
+      // O que a pessoa veste anda, pula e estica junto com ela, mas com as cores da peça.
+      if (!q.roupas?.length) return;
+      gl.uniform3f(u.uTinta, 1, 1, 1);
+      for (const f of q.roupas) {
+        const r = this.roupa(f);
+        gl.bindVertexArray(r.vao);
+        gl.drawElements(gl.TRIANGLES, r.n, gl.UNSIGNED_INT, 0);
+      }
     });
     um('uPropria', -1);
     parado();

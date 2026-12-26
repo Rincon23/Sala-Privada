@@ -7,6 +7,7 @@ import { CABECA, Cena, PLANTAS, Projecao, SALA, TV, VAO, hexLinear, livre } from
 import { CLIMAS, misturar } from './climas.js';
 import { parDe, semente } from './azulejo.js';
 import { Enquadro } from './enquadro.js';
+import { figura, rostoSvg } from './figurino.js';
 import { BOLA, COMODOS, PORTA, indiceDe, jogosDe } from './jogos/regras.js';
 
 const PASSO = 3.1; // unidades por segundo
@@ -407,7 +408,7 @@ export class Sala {
       id: p.id, el, comodo: this.comodo, pos: { ...pos }, x: assento ? assento[0] : pos.x, z: assento ? assento[1] : pos.z, y: assento ? assento[2] : 0,
       rota: [], fase: 0, nivel: 0, ar: semPressa() || !this.visivel ? 0 : 2.4, vy: 0, estica: 1, ix: 0, iz: 0, vida: this.visivel ? 0 : 1, cor: hexLinear(p.color), ox: 0, oy: 0,
       cabeca: q('.b-cabeca'), rosto: q('.b-rosto'), camisa: q('.b-camisa'), assistir: q('.b-assistir'), lente: q('.b-lente'), video: q('video'), balao: q('.b-balao'), papel: q('.b-papel'), nome: q('.b-texto'), icones: q('.b-icones'), etiqueta: q('.b-nome'),
-      olhaPara: null, trocaOlhar: 0,
+      olhaPara: null, trocaOlhar: 0, roupas: [],
     };
     el.style.setProperty('--pisca', `${-Math.random() * 5}s`);
     if (this.passagem && !this.passagem.caindo && p.id === this.ctx.euId()) {
@@ -437,6 +438,7 @@ export class Sala {
     b.el.classList.toggle('conectando', !!p.connecting && p.online);
     b.el.classList.toggle('com-camera', !!cam);
     b.rosto.hidden = !!cam;
+    this.arrumar(b, p.roupa, !!cam);
     // A foto de perfil é a estampa da camiseta; sem foto, a inicial, como número de time.
     const estampa = p.avatar || p.name;
     if (b.estampa !== estampa) {
@@ -470,6 +472,23 @@ export class Sala {
     b.el.title = eu ? '' : p.name;
     const ic = this.ctx.icones(p);
     if (b.ic !== ic) b.icones.innerHTML = b.ic = ic;
+  }
+
+  // O chapéu e a roupa são malhas da cena; os óculos e o resto do rosto, um desenho por cima dos olhos.
+  arrumar(b, roupa, camera) {
+    const chave = JSON.stringify([roupa || 0, camera]);
+    if (b.vestindo === chave) return;
+    b.vestindo = chave;
+    const [corpo, chapeu] = [figura('corpo', roupa?.corpo), figura('cabeca', roupa?.cabeca, camera)];
+    b.roupas = [corpo, chapeu].filter(Boolean);
+    b.rosto.querySelector('.b-acess')?.remove();
+    b.rosto.insertAdjacentHTML('beforeend', rostoSvg(roupa?.rosto));
+    // Roupa com frente própria: a inicial some, e a foto vira um broche.
+    b.camisa.classList.toggle('broche', corpo?.letra === null);
+    b.camisa.style.color = corpo?.letra || '';
+    // Os balões sobem o tanto que o chapéu passa da cabeça.
+    b.el.style.setProperty('--alto', (Math.max(0, chapeu?.alto || 0) / (2 * CABECA.r)).toFixed(3));
+    b.chave = null;
   }
 
   // A câmera de alguém para mostrar em outro lugar: { stream, espelho, recorte }, com o rosto no meio como na bolinha.
@@ -794,7 +813,17 @@ export class Sala {
       if ((el.furos || '') === mascara) return;
       el.furos = mascara;
       el.style.webkitMaskImage = el.style.maskImage = mascara;
+      // Sem isto as camadas se somam, e um furo tapa o outro.
+      el.style.webkitMaskComposite = 'source-in';
+      el.style.maskComposite = 'intersect';
     };
+    // O rosto e a estampa também são HTML: some deles o que está atrás da cabeça ou do chapéu de alguém.
+    for (const b of this.gente.values()) {
+      if (!b.contorno) continue;
+      const [{ x, y, lado }, m] = [b.onde, b.onde.lado * 0.27];
+      furar(b.rosto, { left: x - lado / 2, top: y - lado / 2, width: lado, height: lado }, b.z);
+      furar(b.camisa, { left: b.onde.px - m, top: b.onde.py - m, width: 2 * m, height: 2 * m }, b.z);
+    }
     const tv = this.proj.tv();
     furar(this.tvEl, tv, TV.z);
     furar(this.telaoEl, tv, TV.z);
@@ -1030,10 +1059,11 @@ export class Sala {
     if (b.vida !== vida) {
       b.vida = vida ? Math.min(1, b.vida + dt * 4) : Math.max(0, b.vida - dt * 4);
       mexeu = true;
-      if (!b.vida && b.saindo) {
-        this.sumir(b);
-        return true;
-      }
+    }
+    // Fora do "if" de cima: quem saiu antes de aparecer já está em zero, e ficava para sempre como uma mancha no chão.
+    if (b.saindo && !b.vida) {
+      this.sumir(b);
+      return true;
     }
     const nivel = this.ctx.nivel(b.id, agora);
     const antes = b.nivel;
@@ -1116,8 +1146,10 @@ export class Sala {
     // A estampa fica no peito: entre a cabeça e o chão, acompanhando quem pula ou se inclina.
     const peito = this.proj.tela(b.x + b.ix * 0.42, alt + 0.4 * porte * b.estica, b.z + 0.27 * porte, desloca);
     const lado = 2 * CABECA.r * porte * c.s;
+    b.onde = { x: c.x, y: c.y, lado, px: peito.x, py: peito.y };
     // O contorno do boneco na tela: serve para ele aparecer na frente do que é HTML (a TV, o quadro).
     b.contorno = [[c.x, c.y, lado * 0.5, lado * 0.58 * b.estica], [(c.x + pe.x) / 2, c.y + (pe.y - c.y) * 0.62, lado * 0.4, (pe.y - c.y) * 0.44]];
+    for (const f of b.roupas) for (const [x, y, rx, ry] of f.contorno) b.contorno.push([c.x + x * porte * c.s, c.y - (y - CABECA.y) * porte * b.estica * c.s, rx * porte * c.s, ry * porte * b.estica * c.s]);
     const chave = `${c.x.toFixed(1)}|${c.y.toFixed(1)}|${lado.toFixed(1)}|${pe.y.toFixed(1)}|${peito.y.toFixed(1)}`;
     if (chave !== b.chave) {
       b.chave = chave;
@@ -1176,7 +1208,7 @@ export class Sala {
         desloca: this.deslocaDe(comodo),
         pessoas: [...this.gente.values()]
           .filter((b) => b.comodo === comodo)
-          .map((b) => ({ x: b.x, y: b.y + b.ar + b.salto, z: b.z, cor: b.cor, nivel: b.nivel * b.vida, estica: Math.max(0.05, b.estica * b.vida), ix: b.ix, iz: b.iz })),
+          .map((b) => ({ x: b.x, y: b.y + b.ar + b.salto, z: b.z, cor: b.cor, nivel: b.nivel * b.vida, estica: Math.max(0.05, b.estica * b.vida), ix: b.ix, iz: b.iz, roupas: b.roupas })),
         tv: { cores: jogo ? jogo.cores : aqui || planta.tvFixa ? this.coresTv : APAGADO, forca: jogo ? jogo.forca : forca, capa: aqui && !!musica?.current && this.capaPronta && !this.ctx.telao() },
         rola: aqui ? this.rola : this.passagem && !planta.tvFixa ? (this.rolaDe || 0) * (1 - this.passagem.t) : 0,
         // A porta acende quando tem gente do outro lado.

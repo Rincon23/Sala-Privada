@@ -17,7 +17,7 @@ export const MAT = {
   ladrilho: 15, cimento: 16, grama: 17, porta: 18, lampadinha: 19, quadro: 20, bola: 21,
 };
 
-function girar([x, y, z], { rx = 0, ry = 0, rz = 0 }) {
+export function girar([x, y, z], { rx = 0, ry = 0, rz = 0 }) {
   if (rz) [x, y] = [x * Math.cos(rz) - y * Math.sin(rz), x * Math.sin(rz) + y * Math.cos(rz)];
   if (rx) [y, z] = [y * Math.cos(rx) - z * Math.sin(rx), y * Math.sin(rx) + z * Math.cos(rx)];
   if (ry) [x, z] = [x * Math.cos(ry) + z * Math.sin(ry), -x * Math.sin(ry) + z * Math.cos(ry)];
@@ -117,9 +117,9 @@ export class Malha {
     return this.torno(c, [[0, 0], [r, 0], [r, alt], [0, alt]], cor, opcoes);
   }
 
-  esfera(c, r, cor, { achatar = 1, seg = 24, ...opcoes } = {}) {
-    const perfil = Array.from({ length: 13 }, (_, k) => {
-      const a = -Math.PI / 2 + (k / 12) * Math.PI;
+  esfera(c, r, cor, { achatar = 1, seg = 24, aneis = 12, ...opcoes } = {}) {
+    const perfil = Array.from({ length: aneis + 1 }, (_, k) => {
+      const a = -Math.PI / 2 + (k / aneis) * Math.PI;
       return [Math.max(0, Math.cos(a) * r), Math.sin(a) * r * achatar];
     });
     return this.torno(c, perfil, cor, { seg, ...opcoes });

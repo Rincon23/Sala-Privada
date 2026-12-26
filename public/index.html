@@ -142,7 +142,7 @@
           <button class="sala-porta esquerda" type="button"></button>
           <button class="sala-porta direita" type="button"></button>
           <p class="sala-dica" id="sala-dica" hidden><span>Clique no chão para andar. Pelas portas você muda de cômodo, e só quem está no mesmo se ouve. <span class="so-teclado"><kbd>Espaço</kbd> pula, <kbd>1</kbd> a <kbd>6</kbd> reagem.</span></span><button class="icon-btn sm" type="button" id="sala-dica-x" aria-label="Entendi" data-icon="x"></button></p>
-          <div class="sala-botoes"><button class="distancia" id="btn-distancia" type="button" aria-pressed="true"></button><button class="distancia" id="btn-casa-toda" type="button" aria-pressed="false"></button><span class="sala-jogar" id="sala-jogar"></span></div>
+          <div class="sala-botoes"><button class="distancia" id="btn-distancia" type="button" aria-pressed="true"></button><button class="distancia" id="btn-casa-toda" type="button" aria-pressed="false"></button><button class="distancia" id="btn-roupa" type="button" aria-haspopup="dialog" title="Guarda-roupa: chapéu, rosto e roupa do seu boneco"></button><span class="sala-jogar" id="sala-jogar"></span></div>
           <button class="btn small" id="btn-virar" type="button" hidden></button>
           <div class="casa-barra">
             <button class="icon-btn" id="btn-chamar" type="button" title="Campainha: chamar quem está nos outros cômodos" aria-label="Campainha: chamar quem está nos outros cômodos" data-icon="bell"></button>
@@ -274,6 +274,7 @@
             <label class="btn secondary small" for="set-avatar-file"><span data-icon="upload"></span>Trocar foto</label>
             <input type="file" id="set-avatar-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
             <button class="btn secondary small" type="button" id="set-avatar-remove">Tirar foto</button>
+            <button class="btn secondary small" type="button" id="set-roupa"><span data-icon="camiseta"></span>Guarda-roupa do boneco</button>
             <p class="hint" id="set-avatar-hint">Sua foto aparece para todo mundo no lugar das iniciais.</p>
           </div>
         </div>
@@ -439,6 +440,16 @@
           <button class="btn" type="submit" id="sound-save">Adicionar à mesa</button>
         </div>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="guarda-roupa" aria-labelledby="guarda-roupa-title">
+    <form method="dialog" class="dialog">
+      <div class="dialog-head">
+        <h2 id="guarda-roupa-title">Guarda-roupa</h2>
+        <button class="icon-btn" value="close" aria-label="Fechar" data-icon="x"></button>
+      </div>
+      <div class="dialog-body gr"></div>
     </form>
   </dialog>
 

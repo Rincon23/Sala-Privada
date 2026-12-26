@@ -4,6 +4,7 @@ import { CLIMAS, climaDaHora, pintarCasa } from './climas.js';
 import { makeDraggable } from './drag.js';
 import { explain } from './explain.js';
 import { Fachada } from './fachada.js';
+import { GuardaRoupa } from './guarda-roupa.js';
 import { icon } from './icons.js';
 import { Jogos } from './jogos/casa.js';
 import { juntar, limpo } from './jogos/comum.js';
@@ -2460,6 +2461,7 @@ function openPersonMenu(p, x, y, anchor) {
   if (!mine) parts.push(`<label class="ctx-vol" title="Volume (só para você)">${icon('volume')}<input type="range" min="0" max="100" aria-label="Volume (só para você)"></label>`);
   const actions = mine ? '' : personActions(p);
   if (actions) parts.push(`<div class="ctx-sep"></div>${actions}`);
+  if (mine) parts.push(`<button class="ctx-item" type="button" data-ctx="roupa">${icon('camiseta')}<span>Guarda-roupa</span></button>`);
   if (mine) parts.push(`<button class="ctx-item" type="button" data-ctx="settings">${icon('settings')}<span>Configurações</span></button>`);
   menu.innerHTML = parts.join('');
   paintAvatar($('.ctx-head .avatar', menu), p);
@@ -2547,6 +2549,7 @@ function bindPersonMenu() {
     if (ctx === 'dm') openDmWith(p);
     else if (ctx === 'ir') mudarComodo(p.comodo);
     else if (ctx === 'pin' || ctx === 'unpin') tileAction(`p:${p.id}`, ctx, tiles.get(`p:${p.id}`));
+    else if (ctx === 'roupa') guardaRoupa.abrir();
     else if (ctx === 'settings') $('#btn-settings').click();
     else if (act) onPersonAction(act, p);
   });
@@ -2894,6 +2897,19 @@ function largarTelaCheia() {
   setTimeout(() => !naSala() && emTelaCheia() && document.exitFullscreen().catch(() => {}), 900);
 }
 
+// O que o seu boneco veste. Vários cliques seguidos viram um aviso só para o servidor; o seu boneco troca na hora.
+const guardaRoupa = new GuardaRoupa($('#guarda-roupa'), {
+  eu: () => state.participants.get(state.me?.id),
+  vestir(roupa) {
+    const me = state.participants.get(state.me?.id);
+    if (!me) return;
+    me.roupa = roupa;
+    if (naSala()) sala?.sincronizar();
+    clearTimeout(guardaRoupa.avisar);
+    guardaRoupa.avisar = setTimeout(() => send({ type: 'roupa', roupa }), 250);
+  },
+});
+
 function renderCena() {
   const on = naSala();
   $('#room').classList.toggle('em-sala', on);
@@ -2907,6 +2923,7 @@ function renderCena() {
   $('#btn-casa-toda').innerHTML = `${icon('house')}<span>Ouvir a casa toda</span>`;
   $('#btn-casa-toda').setAttribute('aria-pressed', String(settings.casaToda));
   $('#btn-casa-toda').title = settings.casaToda ? 'Ligado: você ouve todos os cômodos' : 'Desligado: você só ouve o seu cômodo';
+  $('#btn-roupa').innerHTML = `${icon('camiseta')}<span>Guarda-roupa</span>`;
   $('#sala').classList.toggle('jogando', !!jogos?.aberto);
   renderPerto();
   const wasOn = sala?.visivel;
@@ -3101,6 +3118,7 @@ function bindSala() {
     if (settings.distancia) sala?.mostrarAlcance();
     toast(settings.distancia ? 'Perto, a voz chega inteira; no outro canto do cômodo, baixinha.' : 'Todo mundo do cômodo no mesmo volume.', { timeout: 4000 });
   });
+  $('#btn-roupa').addEventListener('click', () => guardaRoupa.abrir());
   $('#btn-casa-toda').addEventListener('click', () => {
     settings.casaToda = !settings.casaToda;
     store.set('casaToda', settings.casaToda);
@@ -5994,6 +6012,10 @@ function bindSettings() {
     e.target.value = '';
   });
   $('#set-avatar-remove').addEventListener('click', removeAvatar);
+  $('#set-roupa').addEventListener('click', () => {
+    $('#settings').close();
+    guardaRoupa.abrir();
+  });
   $('#set-name').addEventListener('change', (e) => {
     const name = e.target.value.trim().slice(0, 32);
     if (!name) return;

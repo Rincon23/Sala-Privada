@@ -12,6 +12,7 @@ import nodemailer from 'nodemailer';
 import { WebSocketServer } from 'ws';
 import { CHAO, ENTRADA, comodoDe, lugarDeChegada } from '../public/js/jogos/regras.js';
 import { embaralhar } from './ajudas.js';
+import { roupaCerta } from '../public/js/roupas.js';
 import { criarJogos } from './jogos.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -264,6 +265,7 @@ function publicParticipant(p) {
     muted: !!users.get(p.userId)?.muted,
     guest: !!users.get(p.userId)?.guest,
     avatar: avatarUrl(users.get(p.userId)),
+    roupa: users.get(p.userId)?.roupa || null,
     pos: p.pos || null,
     speaking: !!p.speaking,
   };
@@ -1539,6 +1541,17 @@ const handlers = {
       }
     }
     broadcast({ type: 'participant:updated', participant: publicParticipant(p) });
+  },
+
+  // O que o boneco veste, na casa. Fica na conta, como a foto, e todo mundo vê na hora.
+  roupa(p, msg) {
+    const user = users.get(p.userId);
+    const roupa = roupaCerta(msg.roupa);
+    if (!user || JSON.stringify(roupa) === JSON.stringify(user.roupa || null)) return;
+    if (roupa) user.roupa = roupa;
+    else delete user.roupa;
+    saveUsers();
+    for (const o of participants.values()) if (o.userId === user.id) broadcast({ type: 'participant:updated', participant: publicParticipant(o) });
   },
 
   'voice:join'(p, msg) {

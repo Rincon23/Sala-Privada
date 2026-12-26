@@ -5,8 +5,10 @@ import { ajudaDe } from './ajuda.js';
 import { Cobrinha, GuerraDeTinta, Rastro } from './arenas.js';
 import { Batucada } from './batucada.js';
 import { limpo, semPressa } from './comum.js';
+import { Domino } from './domino.js';
 import { Minigolfe } from './golfe.js';
 import { Golzinho } from './golzinho.js';
+import { Impostor } from './impostor.js';
 import { Invasores } from './invasores.js';
 import { CincoLetras } from './letras.js';
 import { Ludo } from './ludo.js';
@@ -24,7 +26,7 @@ import { Truco } from './truco.js';
 import { Uno } from './uno.js';
 import { XTudo } from './xtudo.js';
 
-const CLASSES = { quatro: QuatroEmLinha, stop: Stop, letras: CincoLetras, rabisco: Rabisco, xtudo: XTudo, invasores: Invasores, batucada: Batucada, gol: Golzinho, uno: Uno, ludo: Ludo, xadrez: Xadrez, damas: Damas, tinta: GuerraDeTinta, cobrinha: Cobrinha, rastro: Rastro, golfe: Minigolfe, truco: Truco, mentiroso: Mentiroso, sinuca: Sinuca, sintonia: Sintonia, quemsou: QuemSou, telefone: Telefone };
+const CLASSES = { quatro: QuatroEmLinha, stop: Stop, letras: CincoLetras, rabisco: Rabisco, xtudo: XTudo, invasores: Invasores, batucada: Batucada, gol: Golzinho, uno: Uno, ludo: Ludo, xadrez: Xadrez, damas: Damas, tinta: GuerraDeTinta, cobrinha: Cobrinha, rastro: Rastro, golfe: Minigolfe, truco: Truco, mentiroso: Mentiroso, sinuca: Sinuca, sintonia: Sintonia, quemsou: QuemSou, telefone: Telefone, domino: Domino, impostor: Impostor };
 
 export class Jogos {
   // app: { send, eu, gente, agora, audio, aviso, festejar, volume, camera, ligarCamera, aoMudar }

@@ -1,12 +1,14 @@
 // Os jogos da casa. Aqui ficam Cinco letras, Quatro em linha, Invasores, Batucada e Golzinho; os outros
 // têm arquivos próprios. O servidor é o juiz: guarda a palavra, o tabuleiro, o placar e a
-// batida, e manda o estado para quem está no cômodo. Todos funcionam com uma pessoa só (o Pinguim e a
-// família dele completam) e cada um tem o seu número de lugares. Tudo fica na memória e some quando a casa esvazia
+// batida, e manda o estado para quem está no cômodo. Quase todos funcionam com uma pessoa só (o Pinguim e a
+// família dele completam; o Impostor precisa de três) e cada um tem o seu número de lugares. Tudo fica na memória e some quando a casa esvazia
 // (menos os recordes do fliperama e do X-tudo, que ficam no canal).
 import { ARENA, BOLA, CAMPO, INSTRUMENTOS, PASSOS, bolaEm, cair, LETRAS, golDe, jogosDe, linhaDe4, tabuleiroPara } from '../public/js/jogos/regras.js';
 import { PINGUIM, embaralhar, entre, inteiro, real, semAcento, sortear } from './ajudas.js';
 import { cobrinha, rastro, tinta } from './arena.js';
+import { domino } from './domino.js';
 import { golfe } from './golfe.js';
+import { impostor } from './impostor.js';
 import { ludo } from './ludo.js';
 import { mentiroso } from './mentiroso.js';
 import { existe } from './dicionario.js';
@@ -635,7 +637,7 @@ function golzinho(mesa) {
   };
 }
 
-const JOGOS = { quatro: quatroEmLinha, stop, letras: cincoLetras, rabisco, xtudo, invasores, batucada, gol: golzinho, uno, ludo, xadrez, damas, tinta, cobrinha, rastro, golfe, truco, mentiroso, sinuca, sintonia, quemsou: quemSou, telefone };
+const JOGOS = { quatro: quatroEmLinha, stop, letras: cincoLetras, rabisco, xtudo, invasores, batucada, gol: golzinho, uno, ludo, xadrez, damas, tinta, cobrinha, rastro, golfe, truco, mentiroso, sinuca, sintonia, quemsou: quemSou, telefone, domino, impostor };
 
 // ---------- as casas ----------
 

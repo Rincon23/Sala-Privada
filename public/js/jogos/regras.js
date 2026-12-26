@@ -6,21 +6,21 @@ export const COMODOS = [
   { id: 'quarto', nome: 'Quarto', icone: 'bed', jogos: ['quatro', 'uno', 'ludo'] },
   { id: 'biblioteca', nome: 'Biblioteca', icone: 'books', jogos: ['stop', 'letras', 'xadrez'] },
   { id: 'atelie', nome: 'Ateliê', icone: 'brush', jogos: ['rabisco', 'tinta', 'telefone'] },
-  { id: 'cozinha', nome: 'Cozinha', icone: 'pot', jogos: ['xtudo', 'cobrinha'] },
+  { id: 'cozinha', nome: 'Cozinha', icone: 'pot', jogos: ['xtudo', 'cobrinha', 'domino'] },
   { id: 'sala', nome: 'Sala', icone: 'sofa', jogos: ['invasores', 'damas', 'mentiroso'] },
   { id: 'cinema', nome: 'Cinema', icone: 'film', jogos: [] },
   { id: 'salao', nome: 'Salão', icone: 'bola8', jogos: ['sinuca', 'sintonia', 'quemsou'] },
-  { id: 'estudio', nome: 'Estúdio', icone: 'music', jogos: ['batucada', 'rastro'] },
+  { id: 'estudio', nome: 'Estúdio', icone: 'music', jogos: ['batucada', 'rastro', 'impostor'] },
   { id: 'quintal', nome: 'Quintal', icone: 'ball', jogos: ['gol', 'golfe', 'truco'] },
 ];
 export const JOGOS = {
   quatro: 'Quatro em linha', stop: 'STOP', letras: 'Cinco letras', rabisco: 'Rabisco', xtudo: 'X-tudo', invasores: 'Invasores', batucada: 'Batucada', gol: 'Golzinho',
   uno: 'Uno', ludo: 'Ludo', xadrez: 'Xadrez', damas: 'Damas', tinta: 'Guerra de tinta', cobrinha: 'Cobrinha', rastro: 'Rastro', golfe: 'Minigolfe', truco: 'Truco', mentiroso: 'Mentiroso', sinuca: 'Sinuca',
-  sintonia: 'Sintonia', quemsou: 'Quem sou eu?', telefone: 'Telefone sem fio',
+  sintonia: 'Sintonia', quemsou: 'Quem sou eu?', telefone: 'Telefone sem fio', domino: 'Dominó', impostor: 'Impostor',
 };
 // Quantas pessoas jogam ao mesmo tempo. Sem limite: todo o cômodo joga junto.
 // Nos de cadeira, os pinguins completam quando falta gente.
-const CABEM = { quatro: '1 a 4', xtudo: '1 a 4', invasores: '1 a 4', xadrez: '2', damas: '2', ludo: '4', tinta: '4', uno: '2 a 6', cobrinha: '2 a 6', rastro: '2 a 6', golfe: '1 a 6', truco: '2 ou 4', mentiroso: '2 a 4', sinuca: '2 a 4', sintonia: '2 ou mais', quemsou: '2 a 8', telefone: '3 a 8' };
+const CABEM = { quatro: '1 a 4', xtudo: '1 a 4', invasores: '1 a 4', xadrez: '2', damas: '2', ludo: '4', tinta: '4', uno: '2 a 6', cobrinha: '2 a 6', rastro: '2 a 6', golfe: '1 a 6', truco: '2 ou 4', mentiroso: '2 a 4', sinuca: '2 a 4', sintonia: '2 ou mais', quemsou: '2 a 8', telefone: '3 a 8', domino: '2 a 4', impostor: '3 ou mais' };
 // Outros jeitos de jogar um jogo que já existe: na aba Jogos eles aparecem ao lado dele e abrem direto.
 export const JEITOS = { dueto: { nome: 'Dueto', jogo: 'letras', modo: 2 }, quarteto: { nome: 'Quarteto', jogo: 'letras', modo: 4 } };
 // Cinco letras: quantos chutes para cada quantidade de palavras (os mesmos do Termo, do Dueto e do Quarteto).
@@ -196,6 +196,27 @@ export const CHAPA = { lugares: 4, pronto: 3000, queima: 8500 };
 export const LUDO = { fim: 56, seguras: [0, 8, 13, 21, 26, 34, 39, 47], cores: ['#35a862', '#f2b91f', '#3478e0', '#e5484d'] };
 // Em que casa da rua (0 a 51, contando da saída do verde) a peça do lugar i está; null fora da rua.
 export const naRua = (i, p) => (p >= 0 && p <= 50 ? (p + 13 * i) % 52 : null);
+
+// ---------- dominó ----------
+// Uma pedra são dois números: '63'. Na mesa elas ficam numa fileira só, da esquerda para a direita, já viradas do
+// jeito que encostam: o segundo número de uma é o primeiro da seguinte. Lado 0 é a ponta esquerda, e 1, a direita.
+
+export const PEDRAS = [0, 1, 2, 3, 4, 5, 6].flatMap((a) => Array.from({ length: a + 1 }, (_, b) => `${a}${b}`));
+export const pontosDa = (p) => Number(p[0]) + Number(p[1]);
+export const ehCarroca = (p) => p[0] === p[1];
+// Como a pedra fica se entrar deste lado (virada, se precisar), ou null se não encaixa.
+export function encaixa(linha, p, lado) {
+  if (!linha.length) return p;
+  const virada = p[1] + p[0];
+  const ponta = lado ? linha[linha.length - 1][1] : linha[0][0];
+  const encosta = lado ? 0 : 1; // o número que toca na fileira
+  return p[encosta] === ponta ? p : virada[encosta] === ponta ? virada : null;
+}
+export const ladosDa = (linha, p) => (linha.length ? [0, 1].filter((l) => encaixa(linha, p, l)) : [1]);
+
+// ---------- o impostor ----------
+
+export const IMPOSTOR = { min: 3, max: 16, falar: 40_000, votar: 90_000, palpite: 25_000, voltas: [1, 2, 3], dica: 40 };
 
 // ---------- as arenas: cobrinha, guerra de tinta e rastro ----------
 
