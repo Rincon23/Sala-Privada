@@ -1,9 +1,11 @@
+import { ondePermitir, ondePermitirNoSistema, peloSistema } from './navegador.js';
+
 // Traduz erros em "o que aconteceu" + "o que fazer", para quem está na sala.
 // O mesmo texto vai para o log do servidor.
 
 const DEVICE = {
-  mic: { o: 'o microfone', O: 'O microfone', usado: 'usado' },
-  cam: { o: 'a câmera', O: 'A câmera', usado: 'usada' },
+  mic: { o: 'o microfone', O: 'O microfone', nome: 'Microfone', usado: 'usado' },
+  cam: { o: 'a câmera', O: 'A câmera', nome: 'Câmera', usado: 'usada' },
 };
 
 // Bloquear o acesso direto à rede é uma opção de privacidade do Brave (e de extensões de VPN) que impede qualquer chamada.
@@ -22,11 +24,14 @@ export function explain(err, what, label = '') {
   const device = DEVICE[what];
 
   if (device) {
+    if (code === 'NotAllowedError' && peloSistema(err)) {
+      return { code, text: `O sistema do aparelho bloqueou ${device.o}.`, action: ondePermitirNoSistema(device.nome) };
+    }
     if (code === 'NotAllowedError' || code === 'SecurityError') {
       return {
         code,
         text: `O navegador bloqueou ${device.o}.`,
-        action: `Clique no ícone à esquerda do endereço, permita ${device.o} e tente de novo.`,
+        action: `${ondePermitir(device.o)} Depois tente de novo.`,
       };
     }
     if (code === 'NotFoundError' || code === 'OverconstrainedError') {

@@ -1796,6 +1796,20 @@ button.st-resp:hover { background: var(--panel-3); }
 .connect-steps .note { color: var(--faint); font-size: 12.5px; }
 #connect-retry { margin-top: 8px; }
 @keyframes breathe { 50% { opacity: 0.45; } }
+
+/* O microfone não funciona: o aviso de quem fala sozinho, com o botão que resolve. */
+.mic-aviso {
+  position: fixed; top: calc(var(--barra) + 10px); left: 50%; transform: translateX(-50%); z-index: 40; width: min(420px, calc(100% - 24px));
+  display: grid; gap: 10px; padding: 12px 12px 14px 14px; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--danger); box-shadow: var(--shadow); font-size: 14.5px;
+}
+.mic-aviso-topo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.mic-aviso-topo > .i { color: var(--danger); }
+.mic-aviso p { margin: 0; color: var(--muted); }
+.mic-aviso p.depois { font-size: 13px; }
+.mic-aviso-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+/* O botão é do navegador, e ele só aceita cliques com bom contraste, sem transparência e sem transição de cor. */
+.mic-aviso microphone { padding: 9px 16px; border-radius: var(--radius-sm); background-color: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 650; cursor: pointer; }
+#room:has(#mic-aviso:not([hidden])) .connect-panel { display: none; }
 .tile-dots { position: absolute; left: 50%; top: calc(50% + clamp(26px, 13cqw, 66px)); transform: translateX(-50%); color: var(--text); display: none; }
 .tile.connecting .tile-dots { display: inline-flex; }
 .tile.connecting .avatar, .person.connecting .avatar, .ch-member.connecting .avatar { opacity: 0.45; }

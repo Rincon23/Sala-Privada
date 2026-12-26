@@ -51,6 +51,7 @@ const SHELL = [
   '/v/__VERSAO__/js/jogos/uno-regras.js',
   '/v/__VERSAO__/js/jogos/xadrez-regras.js',
   '/v/__VERSAO__/js/malha.js',
+  '/v/__VERSAO__/js/microfone.js',
   '/v/__VERSAO__/js/music.js',
   '/v/__VERSAO__/js/navegador.js',
   '/v/__VERSAO__/js/rtc.js',

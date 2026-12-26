@@ -9,7 +9,8 @@ import { Jogos } from './jogos/casa.js';
 import { juntar, limpo } from './jogos/comum.js';
 import { COMODOS, ENTRADA, JEITOS, JOGOS, cabem, comodoDe, indiceDe } from './jogos/regras.js';
 import { MusicPlayer, playlistVideos } from './music.js';
-import { avisoDoNavegador, navegador } from './navegador.js';
+import { SEM_MIC, motivoDoBloqueio, permissaoDoMicrofone, pintarAvisoDoMicrofone } from './microfone.js';
+import { avisoDoNavegador, instalado, navegador } from './navegador.js';
 import { RtcApi, SfuConnection } from './rtc.js';
 import { EMOTES, Sala } from './sala.js';
 import { compactWav } from './wav.js';
@@ -126,6 +127,9 @@ let screenCount = 0;
 let presenceTimer = null;
 let audioCtx = null;
 let micStarting = false;
+let micSince = 0; // quando a tentativa atual de abrir o microfone começou
+let micTry = 0; // cada tentativa tem um número: uma nova vale mais que a antiga, que pode nunca ter resposta
+let micRuim = null; // por que ninguém me ouve com o microfone ligado (as chaves de SEM_MIC), ou null
 let camStarting = false;
 let audioUnlockShown = false;
 let quotaWarned = false;
@@ -561,7 +565,7 @@ function onMessage(msg) {
       // A minha sala de voz quem decide é este app (o aviso do servidor pode chegar atrasado).
       if (p.id === state.me?.id) {
         const emDia = p.voice === state.voice && (p.comodo || null) === state.comodo;
-        Object.assign(p, { voice: state.voice, comodo: state.comodo, connecting: voiceConn.sent, pos: prev?.pos || (emDia ? p.pos : null) });
+        Object.assign(p, { voice: state.voice, comodo: state.comodo, connecting: voiceConn.sent, mic: micRuim, pos: prev?.pos || (emDia ? p.pos : null) });
       } else if (state.voice && lugarDe(prev) !== lugarDe(p)) {
         if (lugarDe(p) === meuLugar()) sound('join');
         else if (lugarDe(prev) === meuLugar()) sound('leave');
@@ -724,6 +728,7 @@ function onWelcome(msg) {
       if (s.ownerId === state.me.id && !localEntries().some((e) => e.id === s.id && !e.parked)) send({ type: 'stream:unpublish', id: s.id });
     }
     for (const entry of localEntries()) if (entry.live && !entry.parked && !isAnnounced(entry)) announce(entry);
+    if (state.voice && micRuim) send({ type: 'voice:status', connecting: voiceConn.sent, mic: micRuim });
   }
   const me = state.participants.get(state.me.id);
   if (me) Object.assign(me, { voice: state.voice, comodo: state.comodo });
@@ -881,12 +886,13 @@ const STEP_MARK = {
 };
 
 function tickConnect() {
+  conferirMic();
   const steps = voiceConn.since ? voiceSteps() : null;
   const elapsed = performance.now() - voiceConn.since;
   const waiting = !!steps?.some((st) => st.state === 'wait');
   const failed = !!steps?.some((st) => st.state === 'error');
   // Para os outros: ainda não consigo falar (o microfone está ligado, mas não chegou ao ar).
-  const connecting = !!steps && elapsed < CONNECT_GIVEUP_MS && steps.some((st) => st.id === 'talk' && st.state === 'wait');
+  const connecting = !!steps && elapsed < CONNECT_GIVEUP_MS && !micRuim && steps.some((st) => st.id === 'talk' && st.state === 'wait');
   setConnecting(connecting);
 
   const panel = $('#connect-panel');
@@ -937,7 +943,7 @@ function setConnecting(connecting) {
   voiceConn.sent = connecting;
   const me = state.participants.get(state.me?.id);
   if (me) me.connecting = connecting;
-  if (state.voice) send({ type: 'voice:status', connecting });
+  if (state.voice) send({ type: 'voice:status', connecting, mic: micRuim });
   renderPeople();
   renderStage();
   renderChannels();
@@ -1063,6 +1069,8 @@ function joinVoice(id, { show = true } = {}) {
   // Saiu (ou trocou de sala) há menos de VOICE_HOLD_MS: o mesmo microfone volta ao ar na hora.
   const reuse = !!local.mic?.parked && !state.account?.muted;
   const connecting = !!state.config.realtimeReady && state.micOn && !state.account?.muted && !reuse;
+  setMicRuim(null, { avisar: false }); // sala nova: o servidor também começa do zero
+  if (micStarting) micSince = performance.now();
   send({ type: 'voice:join', channelId: id, connecting });
   voiceConn.sent = connecting;
   unlockAudio();
@@ -1112,6 +1120,7 @@ function leaveVoice({ notify = true } = {}) {
   state.videoOnStage = false;
   voiceConn.since = 0;
   voiceConn.sent = false;
+  setMicRuim(null, { avisar: false });
   $('#connect-panel').hidden = true;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   toggleSoundpad(false);
@@ -1400,10 +1409,13 @@ async function captureMic() {
 
 async function startMic() {
   if (local.mic || micStarting || !state.config.realtimeReady || !state.voice || state.account?.muted) return;
+  const esta = ++micTry;
   micStarting = true;
+  micSince = performance.now();
   let entry = null;
   try {
     const stream = await captureMic();
+    if (esta !== micTry) return stream.getTracks().forEach((t) => t.stop()); // já abri por outra tentativa
     voiceLog('o navegador liberou o microfone');
     // Saiu da sala de voz enquanto o navegador pedia o microfone (se só trocou de sala, ele serve na nova).
     if (!state.voice || state.account?.muted) return stream.getTracks().forEach((t) => t.stop());
@@ -1414,19 +1426,135 @@ async function startMic() {
     local.mic = entry;
     watchMicTrack(entry);
     attachMeter(state.me.id, stream);
+    setMicRuim(null);
   } catch (err) {
+    if (esta !== micTry) return;
     state.micOn = false;
     sendState();
     voiceConn.micError = explain(err, 'mic').text;
-    reportError(err, 'mic');
+    const bloqueio = state.voice ? motivoDoBloqueio(err) : null;
+    setMicRuim(bloqueio);
+    reportError(err, 'mic', '', { quiet: !!bloqueio }); // o quadro do microfone já explica
     return;
   } finally {
-    micStarting = false;
-    renderControls();
-    renderPeople();
+    if (esta === micTry) {
+      micStarting = false;
+      renderControls();
+      renderPeople();
+    }
   }
   await goLive(entry);
   if (entry.live) voiceLog('o microfone está no ar (já dá para falar)');
+}
+
+// ---------- o microfone que não funciona ----------
+// Um pedido de permissão sem resposta não dá erro nenhum, e um microfone mudo também não: a pessoa aparecia
+// "na call" e falava sozinha. Aqui o app percebe, mostra o que fazer e conta para os outros e para o log.
+
+const MIC_WAIT_MS = 5000; // sem resposta ao pedido de permissão
+const MIC_OPEN_MS = 12_000; // com a permissão dada: um fone Bluetooth ou um PC ocupado pode levar alguns segundos
+const MIC_SILENCE_MS = 20_000;
+// Silêncio digital (-80 dB). Um microfone de verdade tem chiado acima disso mesmo com ninguém falando.
+const MIC_SILENCE_PEAK = 1e-4;
+const som = { track: null, since: 0, ouviu: false, data: new Float32Array(512) };
+let micPermission = null;
+let micChecked = 0; // quando perguntei pela última vez se falta permissão
+
+function setMicRuim(motivo, { avisar = true } = {}) {
+  const mudou = motivo !== micRuim;
+  micRuim = motivo;
+  const el = $('#mic-aviso');
+  if (motivo && (mudou || el.hidden)) {
+    pintarAvisoDoMicrofone(el, motivo, {
+      aparelho: local.mic?.items[0].track.label,
+      tentar: retryMic,
+      escolher: openSettings,
+      fechar: () => (el.hidden = true),
+    });
+  }
+  el.hidden = !motivo;
+  if (!motivo) el.replaceChildren();
+  if (motivo) watchMicPermission();
+  if (!mudou) return;
+  const me = state.participants.get(state.me?.id);
+  if (me) me.mic = motivo;
+  if (!avisar) return;
+  if (state.voice) send({ type: 'voice:status', connecting: voiceConn.sent, mic: motivo });
+  renderControls();
+  renderPeople();
+  renderStage();
+  renderChannels();
+}
+
+// Quatro vezes por segundo, enquanto estou numa sala de voz.
+function conferirMic() {
+  if (!state.voice || !state.config?.realtimeReady) return;
+  if (state.account?.muted) return void (micRuim && setMicRuim(null));
+  if (!state.micOn) {
+    som.since = performance.now(); // mutado não conta como silêncio
+    // Bloqueado desliga o microfone sozinho, e aí o aviso fica até resolver. Nos outros casos, quem desligou foi a pessoa.
+    if (micRuim && micRuim !== 'bloqueado' && micRuim !== 'sistema') setMicRuim(null);
+    return;
+  }
+  if (micStarting) {
+    const now = performance.now();
+    if (micRuim !== 'espera' && micRuim !== 'travou' && now - micSince > MIC_WAIT_MS && now - micChecked > 1000) micTooLong();
+    return;
+  }
+  checkSilence();
+}
+
+async function micTooLong() {
+  micChecked = performance.now();
+  const esta = micTry;
+  const permission = await permissaoDoMicrofone();
+  if (esta !== micTry || !micStarting || !state.voice || !state.micOn) return;
+  if (permission?.state !== 'granted') setMicRuim('espera');
+  else if (performance.now() - micSince > MIC_OPEN_MS) setMicRuim('travou');
+}
+
+// Só reclama de um microfone que nunca fez som desde que abriu: quem se cala no botão do fone não quer aviso.
+function checkSilence() {
+  const track = local.mic?.items[0].track;
+  if (!track) return;
+  const now = performance.now();
+  if (som.track !== track) {
+    Object.assign(som, { track, since: now, ouviu: false });
+    if (micRuim === 'mudo') setMicRuim(null); // trocou de aparelho: começa a contar de novo
+  }
+  if (som.ouviu) return;
+  const meter = meters.get(state.me.id);
+  if (!meter || audioCtx?.state !== 'running' || local.mic.parked) return void (som.since = now);
+  meter.analyser.getFloatTimeDomainData(som.data);
+  if (som.data.some((v) => Math.abs(v) > MIC_SILENCE_PEAK)) {
+    som.ouviu = true;
+    if (micRuim === 'mudo') setMicRuim(null);
+  } else if (!micRuim && now - som.since > MIC_SILENCE_MS) {
+    setMicRuim('mudo');
+  }
+}
+
+// A permissão pode mudar pelo botão do aviso ou em outra aba: nos dois casos o microfone liga sozinho.
+async function watchMicPermission() {
+  if (micPermission) return;
+  micPermission = await permissaoDoMicrofone();
+  micPermission?.addEventListener('change', () => {
+    if (micPermission.state !== 'granted') return;
+    if (micRuim === 'bloqueado') return retryMic();
+    // O pedido que estava aberto costuma se resolver junto. Se não, abre por uma tentativa nova.
+    const esta = micTry;
+    if (micRuim === 'espera') setTimeout(() => esta === micTry && micStarting && micRuim === 'espera' && retryMic(), 1500);
+  });
+}
+
+function retryMic() {
+  if (!state.voice || state.account?.muted) return;
+  micTry++; // larga a tentativa que está sem resposta
+  micStarting = false;
+  voiceConn.micError = '';
+  state.micOn = !state.deafened;
+  sendState();
+  applyMic();
 }
 
 // Tiraram o fone, o Bluetooth caiu: a faixa acaba e a pessoa ficava falando sozinha. Passa para o que sobrou.
@@ -2192,7 +2320,6 @@ function renderControls() {
   const mic = $('#btn-mic');
   mic.innerHTML = icon(state.micOn ? 'mic' : 'mic-off');
   mic.classList.toggle('off', !state.micOn);
-  mic.disabled = micStarting;
   mic.classList.toggle('locked', !!state.account?.muted);
   mic.title = mic.ariaLabel = state.account?.muted ? 'Um admin te mutou' : state.micOn ? 'Desligar o microfone' : 'Ligar o microfone';
 
@@ -2215,6 +2342,9 @@ function renderControls() {
   screen.disabled = blocked;
   screen.title = screen.ariaLabel = local.screens.size ? 'Compartilhar mais uma tela ou janela' : 'Compartilhar tela ou janela';
 }
+
+// Ninguém ouve esta pessoa: ela se mutou ou o microfone dela não funciona.
+const semMic = (p) => !p.micOn || !!p.mic;
 
 // Quem aparece em Pessoas: os membros do servidor aberto (o host está em todos).
 function serverPeople(server = currentServer()) {
@@ -2266,12 +2396,12 @@ function renderPeople() {
     if (p.online && !where) status = 'Fora das salas de voz';
     else if (p.online) {
       const doing = [hasCam && 'câmera ligada', screens && `${screens} ${screens > 1 ? 'telas' : 'tela'} ao vivo`].filter(Boolean).join(' · ');
-      status = `Em ${where.name} · ${p.connecting ? 'conectando a voz…' : doing || (p.deafened ? 'sem ouvir' : p.micOn ? 'na call' : 'mutado')}`;
+      status = `Em ${where.name} · ${p.connecting ? 'conectando a voz…' : [SEM_MIC[p.mic], doing].filter(Boolean).join(' · ') || (p.deafened ? 'sem ouvir' : p.micOn ? 'na call' : 'mutado')}`;
     }
     if (where && p.casaToda && p.comodo && !p.deafened) status += ' · ouvindo a casa toda';
     if (p.muted) status += ' · mutado por um admin';
     const icons = where
-      ? [p.connecting && DOTS, !p.micOn && icon('mic-off', 'bad'), p.deafened && icon('headphones-off', 'bad'), p.casaToda && p.comodo && !p.deafened && icon('ear'), hasCam && icon('video'), screens && icon('monitor')]
+      ? [p.connecting && DOTS, semMic(p) && icon('mic-off', 'bad'), p.deafened && icon('headphones-off', 'bad'), p.casaToda && p.comodo && !p.deafened && icon('ear'), hasCam && icon('video'), screens && icon('monitor')]
           .filter(Boolean)
           .join('')
       : '';
@@ -2583,7 +2713,7 @@ function criarSala() {
       const sub = cam && subs.get(cam.id);
       return sub?.status === 'ok' ? { stream: sub.mediaStream, espelho: false } : null;
     },
-    icones: (p) => [p.connecting && p.online && DOTS, !p.micOn && icon('mic-off', 'bad'), p.deafened && icon('headphones-off', 'bad')].filter(Boolean).join(''),
+    icones: (p) => [p.connecting && p.online && DOTS, semMic(p) && icon('mic-off', 'bad'), p.deafened && icon('headphones-off', 'bad')].filter(Boolean).join(''),
     musica: () => state.music,
     videoNaTv: tvNaSala,
     videoEl: () => (tvNaSala() ? $('#yt-wrap') : null),
@@ -3112,7 +3242,7 @@ function updateTile(key, tile) {
       const sub = cam && subs.get(cam.id);
       stream = sub?.status === 'ok' ? sub.mediaStream : null;
     }
-    icons = [!p.micOn && icon('mic-off', 'bad'), p.deafened && icon('headphones-off', 'bad')].filter(Boolean).join('');
+    icons = [semMic(p) && icon('mic-off', 'bad'), p.deafened && icon('headphones-off', 'bad')].filter(Boolean).join('');
     tile.el.classList.toggle('offline', !p.online);
     tile.el.classList.toggle('connecting', !!p.connecting && p.online);
     if (!p.online) status = 'Reconectando…';
@@ -4045,7 +4175,7 @@ function renderChannels() {
           p.connecting && DOTS,
           (mine ? local.camera : cameraOf(p.id)) && icon('video'),
           screenCountOf(p.id) && icon('monitor'),
-          !p.micOn && icon('mic-off', 'bad'),
+          semMic(p) && icon('mic-off', 'bad'),
           p.deafened && icon('headphones-off', 'bad'),
         ]
           .filter(Boolean)
@@ -5987,12 +6117,8 @@ function setupInstall() {
   updateInstallButtons();
 }
 
-function isStandalone() {
-  return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-}
-
 function updateInstallButtons() {
-  for (const b of $$('[data-install]')) b.hidden = isStandalone();
+  for (const b of $$('[data-install]')) b.hidden = instalado();
 }
 
 async function install() {

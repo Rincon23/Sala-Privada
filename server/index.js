@@ -205,6 +205,16 @@ const CF_EXPLAIN = {
   internal_error: ['erro interno do Cloudflare', 'se durar, veja cloudflarestatus.com'],
 };
 
+// Microfone ligado que ninguém ouve, e que não dá erro no navegador: [o que aconteceu, o que fazer].
+// null = o erro já chega por "client-error".
+const MIC_RUIM = new Map([
+  ['espera', ['está na sala de voz, mas ainda não respondeu ao pedido de microfone do navegador', 'a pessoa deve permitir no pedido do navegador ou clicar no botão do aviso que o app mostra para ela']],
+  ['travou', ['tem permissão, mas o microfone não abriu', 'a pessoa deve fechar outros programas que usam o microfone ou todas as janelas do navegador e abrir de novo']],
+  ['mudo', ['está com o microfone ligado, mas ele só manda silêncio', 'a pessoa deve escolher outro microfone em Configurações ou ver se ele está mudo no fone ou no sistema']],
+  ['bloqueado', null],
+  ['sistema', null],
+]);
+
 function logRealtimeError(ctx, code, description, status) {
   if (CF_EXPLAIN[code] === null) return;
   const [what, todo] = CF_EXPLAIN[code] || ['o Cloudflare respondeu com um erro inesperado', 'se repetir, guarde este trecho do log para análise'];
@@ -244,6 +254,7 @@ function publicParticipant(p) {
     deafened: p.deafened,
     casaToda: !!p.casaToda,
     connecting: !!p.connecting,
+    mic: p.mic || null, // por que ninguém ouve esta pessoa, com o microfone ligado
     online: p.online,
     joinedAt: p.joinedAt,
     userId: p.userId,
@@ -499,6 +510,7 @@ function moveVoice(p, channelId, comodo) {
   const antes = p.voice && lugarDe(p);
   p.voice = channelId;
   if (!channelId) p.connecting = false;
+  p.mic = null;
   p.speaking = false;
   p.comodo = null;
   p.pos = null;
@@ -1638,8 +1650,14 @@ const handlers = {
   // O app avisa quando a voz terminou de conectar (ou voltou a conectar).
   'voice:status'(p, msg) {
     const connecting = !!p.voice && !!msg.connecting;
-    if (connecting === !!p.connecting) return;
-    p.connecting = connecting;
+    const mic = p.voice && MIC_RUIM.has(msg.mic) ? msg.mic : null;
+    if (connecting === !!p.connecting && mic === (p.mic || null)) return;
+    const antes = p.mic;
+    Object.assign(p, { connecting, mic });
+    if (mic && mic !== antes) {
+      const [what, todo] = MIC_RUIM.get(mic) || [];
+      if (what) log('AVISO', who(p), what, todo);
+    } else if (antes && !mic && p.micOn) log('INFO', who(p), 'o microfone voltou a funcionar');
     broadcast({ type: 'participant:updated', participant: publicParticipant(p) });
   },
 

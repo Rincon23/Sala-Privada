@@ -108,6 +108,28 @@ function avaliar() {
 
 export const navegador = avaliar();
 
+// Aberta como app instalado, numa janela sem a barra de endereço. Em tela cheia o navegador deixa de dizer isso, então fica guardado.
+let ehApp = false;
+export const instalado = () => (ehApp ||= matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
+
+// O caminho até a permissão do site. oque: 'o microfone' ou 'a câmera'.
+export function ondePermitir(oque) {
+  // O app instalado usa as permissões do site, mas não tem o ícone ao lado do endereço para mudar.
+  if (instalado()) return `Abra ${location.host} numa aba do ${navegador.nome}, clique no ícone à esquerda do endereço, permita ${oque} e volte para o app.`;
+  return `Clique no ícone à esquerda do endereço e permita ${oque}.`;
+}
+
+// Às vezes quem nega é o Windows, o Mac ou o Android, e aí a permissão do site não adianta.
+export const peloSistema = (err) => /system/i.test(err?.message || '');
+
+// oque: 'Microfone' ou 'Câmera', como aparece nas configurações do sistema.
+export function ondePermitirNoSistema(oque) {
+  if (ANDROID) return `Nas configurações do celular, entre em Apps, escolha o navegador e permita ${oque} em Permissões.`;
+  if (/Windows/.test(ua)) return `No Windows, abra Configurações, Privacidade e segurança, ${oque}, e ligue o acesso para aplicativos da área de trabalho.`;
+  if (/Mac OS X/.test(ua)) return `No Mac, abra Ajustes do Sistema, Privacidade e Segurança, ${oque}, e ligue o navegador.`;
+  return `Permita ${oque} para o navegador nas configurações do sistema.`;
+}
+
 const LINKS = {
   chrome: () => `<a class="btn small" href="https://www.google.com/chrome/" target="_blank" rel="noopener noreferrer">Baixar o Chrome</a>`,
   brave: () => `<a class="btn small secondary" href="https://brave.com/download/" target="_blank" rel="noopener noreferrer">Baixar o Brave</a>`,
