@@ -12,6 +12,7 @@ const SHELL = [
   '/v/__VERSAO__/js/climas.js',
   '/v/__VERSAO__/js/comodos.js',
   '/v/__VERSAO__/js/drag.js',
+  '/v/__VERSAO__/js/enquadro.js',
   '/v/__VERSAO__/js/explain.js',
   '/v/__VERSAO__/js/fachada.js',
   '/v/__VERSAO__/js/icons.js',

@@ -1,2 +1,4 @@
 # Scripts rodam no Linux do servidor: quebra de linha sempre LF, mesmo vindo do Windows.
 *.sh text eol=lf
+# Os pesos da rede que acha rostos: o git não pode mexer em nenhum byte.
+*.bin binary

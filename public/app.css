@@ -559,9 +559,12 @@ body.stage-dragging .focus { min-height: 120px; }
   position: absolute; left: calc(50% + var(--ox, 0) * 13%); top: calc(62% + var(--oy, 0) * 9%); transform: translate(-50%, -50%);
   width: calc(21% + var(--n, 0) * 3%); height: calc(9.5% + var(--n, 0) * 16%); border-radius: 12% 12% 50% 50% / 10% 10% 100% 100%; background: #1d1216;
 }
-.b-foto, .b-cabeca video { position: absolute; inset: 6%; width: 88%; height: 88%; border-radius: 50%; object-fit: cover; background-size: cover; background-position: center; }
-.b-cabeca video { inset: -14%; width: 128%; height: 128%; box-shadow: 0 0 0 3px var(--c); background: #000; }
-.b-cabeca video.espelho { transform: scaleX(-1); }
+.b-foto { position: absolute; inset: 6%; width: 88%; height: 88%; border-radius: 50%; object-fit: cover; background-size: cover; background-position: center; }
+.b-lente { position: absolute; inset: -14%; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 3px var(--c); background: #000; }
+.b-lente.espelho { transform: scaleX(-1); }
+/* o tamanho e o transform vêm do enquadro.js, que põe o rosto no meio */
+.b-lente video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: 0 0; transition: transform 0.55s cubic-bezier(0.25, 0.6, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) { .b-lente video { transition: none; } }
 .boneco.conectando .b-rosto, .boneco.conectando .b-foto { opacity: 0.5; }
 .b-nome {
   position: absolute; left: 0; top: calc(var(--pe) + 1px); transform: translateX(-50%); display: flex; align-items: center; gap: 5px; max-width: 150px; padding: 2px 9px 3px;

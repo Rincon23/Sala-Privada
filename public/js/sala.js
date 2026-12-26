@@ -6,6 +6,7 @@
 import { CABECA, Cena, PLANTAS, Projecao, SALA, TV, VAO, hexLinear, livre } from './cena.js';
 import { CLIMAS, misturar } from './climas.js';
 import { parDe, semente } from './azulejo.js';
+import { Enquadro } from './enquadro.js';
 import { BOLA, COMODOS, PORTA, indiceDe, jogosDe } from './jogos/regras.js';
 
 const PASSO = 3.1; // unidades por segundo
@@ -138,6 +139,7 @@ export class Sala {
     this.penumbra = 0; // a luz baixa quando começa uma tela
     this.bola = { x: 0, y: 0, z: 0, giro: [0, 0, 1, 0], ex: 0, ez: 0 };
     this.gente = new Map();
+    this.enquadro = new Enquadro(); // o rosto de quem está com a câmera ligada, no meio da bolinha
     this.cena = null;
     this.proj = new Projecao();
     this.visivel = false;
@@ -394,7 +396,7 @@ export class Sala {
     el.innerHTML = `
       <div class="b-corpo"></div>
       <div class="b-camisa" aria-hidden="true"></div>
-      <div class="b-cabeca"><div class="b-rosto"><i class="olho"></i><i class="olho"></i><i class="boca"></i></div><video autoplay playsinline muted hidden></video></div>
+      <div class="b-cabeca"><div class="b-rosto"><i class="olho"></i><i class="olho"></i><i class="boca"></i></div><div class="b-lente" hidden><video autoplay playsinline muted></video></div></div>
       <button class="b-assistir" type="button" hidden></button>
       <div class="b-balao" hidden></div>
       <div class="b-nome"><span class="b-icones"></span><span class="b-texto"></span></div>`;
@@ -403,7 +405,7 @@ export class Sala {
     const b = {
       id: p.id, el, comodo: this.comodo, pos: { ...pos }, x: assento ? assento[0] : pos.x, z: assento ? assento[1] : pos.z, y: assento ? assento[2] : 0,
       rota: [], fase: 0, nivel: 0, ar: semPressa() || !this.visivel ? 0 : 2.4, vy: 0, estica: 1, ix: 0, iz: 0, vida: this.visivel ? 0 : 1, cor: hexLinear(p.color), ox: 0, oy: 0,
-      cabeca: q('.b-cabeca'), rosto: q('.b-rosto'), camisa: q('.b-camisa'), assistir: q('.b-assistir'), video: q('video'), balao: q('.b-balao'), nome: q('.b-texto'), icones: q('.b-icones'), etiqueta: q('.b-nome'),
+      cabeca: q('.b-cabeca'), rosto: q('.b-rosto'), camisa: q('.b-camisa'), assistir: q('.b-assistir'), lente: q('.b-lente'), video: q('video'), balao: q('.b-balao'), nome: q('.b-texto'), icones: q('.b-icones'), etiqueta: q('.b-nome'),
       olhaPara: null, trocaOlhar: 0,
     };
     el.style.setProperty('--pisca', `${-Math.random() * 5}s`);
@@ -453,9 +455,12 @@ export class Sala {
     }
     if (!live) b.live = null;
     b.transmite = !!live?.assistindo;
-    b.video.hidden = !cam;
-    b.video.classList.toggle('espelho', !!cam?.espelho);
-    if ((cam?.stream || null) !== b.video.srcObject) b.video.srcObject = cam?.stream || null;
+    b.lente.hidden = !cam;
+    b.lente.classList.toggle('espelho', !!cam?.espelho);
+    if ((cam?.stream || null) !== b.video.srcObject) {
+      b.video.srcObject = cam?.stream || null;
+      this.enquadro.novo(b);
+    }
     if (cam && b.video.paused) b.video.play().catch(() => {});
     b.nome.textContent = eu ? 'você' : p.name;
     b.el.title = eu ? '' : p.name;
@@ -954,6 +959,7 @@ export class Sala {
     if (tocando) this.disco += dt * 3.5;
 
     for (const b of this.gente.values()) this.posicionar(b, alto, agora);
+    this.enquadro.olhar(this.gente.values(), agora);
     this.tracarFeixe();
     this.recortar();
 
