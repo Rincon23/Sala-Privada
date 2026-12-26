@@ -1,5 +1,6 @@
 // Estúdio: a batida que o cômodo inteiro monta junto num painel de luzes. O som nasce aqui mesmo
 // (nada de arquivo) e toca na mesma hora para todo mundo, porque o compasso segue o relógio do servidor.
+import { icon } from '../icons.js';
 import { el, limpo } from './comum.js';
 import { INSTRUMENTOS, PASSOS } from './regras.js';
 
@@ -7,6 +8,7 @@ const LINHAS = INSTRUMENTOS.length;
 const RITMOS = [['samba', 'Samba'], ['funk', 'Funk'], ['baiao', 'Baião'], ['rock', 'Rock'], ['lofi', 'Lo-fi'], ['vazio', 'Do zero']];
 // A harmonia dá uma volta a cada quatro compassos: baixo e teclado sempre combinam.
 const ACORDES = [[45, [57, 60, 64, 67]], [50, [57, 60, 62, 66]], [43, [55, 59, 62, 66]], [40, [56, 59, 62, 64]]];
+const VOLUME = 60; // o volume de quem nunca mexeu
 const nota = (m) => 440 * 2 ** ((m - 69) / 12);
 
 let chiado = null;
@@ -95,11 +97,16 @@ export class Batucada {
       <div class="bt-mesa"><ol class="bt-nomes">${INSTRUMENTOS.map((x) => `<li style="--c:${x.cor}">${x.nome}</li>`).join('')}</ol><canvas width="1152" height="576" aria-label="Grade da batida: cada quadrado é um passo"></canvas></div>
       <div class="bt-barra"><button class="btn" type="button" data-a="tocar"></button>
         <label title="Andamento, para todo mundo"><span class="bt-bpm"></span><input type="range" min="60" max="180" data-bpm aria-label="Andamento"></label>
-        <label title="Volume (só para você)"><span>Volume</span><input type="range" min="0" max="100" data-vol aria-label="Volume da batida (só para você)"></label></div>
+        <div class="bt-vol"><button class="icon-btn sm" type="button" data-mudo></button><label title="Volume (só para você)"><span>Volume</span><input type="range" min="0" max="100" data-vol aria-label="Volume da batida (só para você)"></label></div></div>
       <div class="bt-pads">${INSTRUMENTOS.map((x, i) => `<button type="button" data-pad="${i}" style="--c:${x.cor}"><kbd>${i + 1}</kbd>${x.nome}</button>`).join('')}</div>
       <p class="hint bt-por"></p>
     </div>`);
     this.q = (s) => this.painel.querySelector(s);
+    // O volume de cada um também fica na parede, ao lado do painel de luzes. Com o telão na frente, vai para os botões de cima.
+    this.parede = el('<div class="bt-parede" title="Volume (só para você)"><input type="range" min="0" max="100" data-vol aria-label="Volume da Batucada (só para você)"><button type="button" data-mudo></button></div>');
+    this.botao = el('<button class="distancia btn-mudo" type="button" data-mudo></button>');
+    for (const onde of [this.painel, this.parede, this.botao]) this.ligarVolume(onde);
+    this.mostrarVolume();
     this.telas = [this.peca.querySelector('canvas'), this.q('canvas')];
     const grade = this.telas[1];
     let pinta = null;
@@ -137,8 +144,6 @@ export class Batucada {
       clearTimeout(this.bpmTimer);
       this.bpmTimer = setTimeout(() => casa.jogar('bpm', { bpm: Number(e.target.value) }), 120);
     });
-    this.q('[data-vol]').value = casa.volume();
-    this.q('[data-vol]').addEventListener('input', (e) => casa.volume(Number(e.target.value)));
     this.mostrar();
   }
 
@@ -170,14 +175,55 @@ export class Batucada {
     this.suja = true;
   }
 
-  // Um compressor na saída, para oito instrumentos juntos não estourarem.
+  // Um compressor na saída, para oito instrumentos juntos não estourarem, e depois dele o volume de cada um.
   mesaDe({ ctx, saida }) {
     if (this.mesa?.context !== ctx) {
       this.mesa = ctx.createDynamicsCompressor();
       this.mesa.threshold.value = -16;
-      this.mesa.connect(saida);
+      this.ganho = ctx.createGain();
+      this.ganho.gain.value = this.forca();
+      this.mesa.connect(this.ganho).connect(saida);
     }
     return this.mesa;
+  }
+
+  // O volume é só de quem mexe: a batida segue tocando para os outros.
+  forca() {
+    const { vol, mudo } = this.casa.volume();
+    return mudo ? 0 : (vol / VOLUME) ** 1.5;
+  }
+
+  ligarVolume(onde) {
+    onde.addEventListener('click', (e) => {
+      if (onde !== this.painel) e.stopPropagation(); // na parede, um clique aqui não abre o jogo
+      if (!e.target.closest('[data-mudo]')) return;
+      const { vol, mudo } = this.casa.volume();
+      this.mudarVolume(mudo || !vol ? { vol: vol || VOLUME, mudo: false } : { vol, mudo: true });
+    });
+    const barra = onde.querySelector('[data-vol]');
+    barra?.addEventListener('input', () => this.mudarVolume({ vol: Number(barra.value), mudo: false }));
+    barra?.addEventListener('pointerup', () => barra.blur()); // senão as setas mexem no volume em vez de andar
+  }
+
+  mudarVolume(v) {
+    this.casa.volume(v);
+    this.ganho?.gain.setTargetAtTime(this.forca(), this.ganho.context.currentTime, 0.015);
+    this.mostrarVolume();
+  }
+
+  mostrarVolume() {
+    const { vol, mudo } = this.casa.volume();
+    const calado = mudo || !vol;
+    const dica = calado ? 'Ouvir a Batucada' : 'Silenciar a Batucada (só para você)';
+    for (const onde of [this.painel, this.parede, this.botao]) {
+      const b = onde.matches('[data-mudo]') ? onde : onde.querySelector('[data-mudo]');
+      b.innerHTML = icon(calado ? 'volume-off' : 'volume');
+      b.title = dica;
+      b.setAttribute('aria-label', dica);
+      b.classList.toggle('calado', calado);
+      const barra = onde.querySelector('[data-vol]');
+      if (barra) barra.value = calado ? 0 : vol;
+    }
   }
 
   tocarPad(i) {
@@ -230,6 +276,7 @@ export class Batucada {
   aoSair() {
     clearInterval(this.relogio);
     this.mesa?.disconnect();
+    this.ganho?.disconnect();
   }
 
   resumo() {

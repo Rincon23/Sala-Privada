@@ -84,6 +84,7 @@ export class Jogos {
     });
     if (!comodo) return;
     this.mesas = ids.map((id, i) => this.montar(id, this.el.pecas[i]));
+    for (const { jogo } of this.mesas) if (jogo.botao) this.el.botoes.append(jogo.botao); // depois dos de jogar, que o CSS conta pela ordem
     for (const m of this.mesas) {
       m.jogo.aoEntrar?.();
       this.etiqueta(m);
@@ -129,6 +130,7 @@ export class Jogos {
     });
     peca.dataset.jogo = id;
     peca.append(mesa.jogo.peca, mesa.etiqueta);
+    if (mesa.jogo.parede) peca.append(mesa.jogo.parede); // o que o jogo põe na parede, ao lado da peça
     this.el.botoes.append(mesa.botao);
     return mesa;
   }

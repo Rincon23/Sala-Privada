@@ -128,7 +128,7 @@ export const AJUDA = {
         'Toque num quadrado para acender ou apagar. Arraste para pintar vários.',
         'A batida dá voltas sem parar, e todo mundo ouve a mesma coisa na mesma hora.',
         'Escolha um ritmo pronto para começar, ou “Do zero” para limpar tudo.',
-        'O andamento muda para todos. O volume é só seu.',
+        'O andamento muda para todos. O volume é só seu: o alto-falante ao lado do painel silencia a batida para você, e os outros continuam ouvindo.',
         'Os botões de baixo tocam na hora, por cima da batida.',
       ]],
     ],

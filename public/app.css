@@ -665,8 +665,11 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 5px
 #btn-virar { position: absolute; z-index: 7; right: 10px; top: calc(var(--barra) + 2px); height: 36px; border-radius: 999px; padding: 0 14px 0 11px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
 #btn-virar .i { width: 18px; height: 18px; }
 .jogando #btn-virar, .passando #btn-virar { opacity: 0; pointer-events: none; }
-.sala-botoes .btn-jogar { display: none; }
-.coberta-0 .sala-botoes .btn-jogar:nth-child(1), .coberta-1 .sala-botoes .btn-jogar:nth-child(2), .coberta-2 .sala-botoes .btn-jogar:nth-child(3), .de-perto .sala-botoes .btn-jogar, .tela-aberta:not([data-comodo="cinema"]) .sala-botoes .btn-jogar { display: flex; }
+.sala-botoes .btn-jogar, .sala-botoes .btn-mudo { display: none; }
+.coberta-0 .sala-botoes .btn-jogar:nth-child(1), .coberta-1 .sala-botoes .btn-jogar:nth-child(2), .coberta-2 .sala-botoes .btn-jogar:nth-child(3), .de-perto .sala-botoes .btn-jogar, .tela-aberta:not([data-comodo="cinema"]) .sala-botoes .btn-jogar,
+.coberta-0 .sala-botoes .btn-mudo, .de-perto .sala-botoes .btn-mudo, .tela-aberta .sala-botoes .btn-mudo { display: flex; }
+.sala-botoes .btn-jogar:nth-child(n + 2) { order: 1; } /* o mudo da Batucada fica logo depois do botão dela */
+.btn-mudo { padding: 0 10px; }
 .btn-jogar small { display: none; }
 .btn-jogar em, .peca-etiqueta em { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: 12.5px; font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
 .btn-jogar em .i, .peca-etiqueta em .i { width: 13px; height: 13px; color: inherit; }
@@ -711,9 +714,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 5px
 }
 .peca-etiqueta .i { width: 16px; height: 16px; color: var(--accent); }
 .peca-etiqueta small { color: var(--muted); font-size: 12.5px; font-weight: 550; }
-.sala-peca:hover .peca-etiqueta, .peca-etiqueta:focus-visible { background: var(--accent); color: var(--on-accent); }
-.sala-peca:hover .peca-etiqueta .i, .sala-peca:hover .peca-etiqueta small, .sala-peca:hover .peca-etiqueta em, .peca-etiqueta:focus-visible em, .peca-etiqueta:focus-visible .i { color: inherit; }
-.jogando .peca-etiqueta, .tela-aberta:not([data-comodo="cinema"]) .peca-etiqueta { opacity: 0; pointer-events: none; }
+.sala-peca:hover:not(:has(.bt-parede:hover)) .peca-etiqueta, .peca-etiqueta:focus-visible { background: var(--accent); color: var(--on-accent); }
+.sala-peca:hover:not(:has(.bt-parede:hover)) .peca-etiqueta .i, .sala-peca:hover:not(:has(.bt-parede:hover)) .peca-etiqueta small, .sala-peca:hover:not(:has(.bt-parede:hover)) .peca-etiqueta em, .peca-etiqueta:focus-visible em, .peca-etiqueta:focus-visible .i { color: inherit; }
+.jogando .peca-etiqueta, .tela-aberta:not([data-comodo="cinema"]) .peca-etiqueta, .jogando .bt-parede, .tela-aberta .bt-parede { opacity: 0; pointer-events: none; }
 [data-jogo="stop"] .peca-etiqueta, [data-jogo="batucada"] .peca-etiqueta, [data-jogo="gol"] .peca-etiqueta, [data-jogo="golfe"] .peca-etiqueta, [data-jogo="tinta"] .peca-etiqueta { bottom: auto; top: calc(100% + 8px); }
 [data-jogo="uno"] .peca-etiqueta, [data-jogo="ludo"] .peca-etiqueta, [data-jogo="xadrez"] .peca-etiqueta, [data-jogo="damas"] .peca-etiqueta { bottom: calc(100% + 26px); }
 [data-jogo="tinta"] .peca-etiqueta { left: 80%; }
@@ -1641,6 +1644,18 @@ button.st-resp:hover { background: var(--panel-3); }
 /* batucada */
 .bt-peca canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .bt { display: grid; gap: 12px; }
+/* o volume de cada um, na parede ao lado do painel de luzes (à esquerda: à direita fica o nome do Rastro) */
+.bt-parede {
+  position: absolute; z-index: 7; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 4px 4px; border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent); cursor: default; transition: opacity 0.25s;
+}
+.bt-parede input { writing-mode: vertical-lr; direction: rtl; width: 18px; height: clamp(40px, 48cqh, 130px); cursor: pointer; touch-action: none; }
+.bt-parede button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--accent); cursor: pointer; }
+.bt-parede button:hover { background: var(--panel-3); }
+.bt-parede .i { width: 18px; height: 18px; }
+.bt-parede button.calado, .bt .calado, .btn-mudo.calado { color: var(--danger); }
+.bt-vol { flex: 1; min-width: 160px; display: flex; align-items: center; gap: 8px; }
+.bt-vol .icon-btn { flex: none; }
 .bt-ritmos { display: flex; flex-wrap: wrap; gap: 6px; }
 .bt-ritmos .chip-btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .bt-mesa { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 10px; border-radius: 16px; background: #0b0d14; }
@@ -2191,6 +2206,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   .b-nome { font-size: 12px; padding: 1px 7px 2px; max-width: 108px; }
   .b-balao { max-width: 170px; font-size: 13.5px; }
   .sala-botoes { left: 10px; }
+  .sala-botoes:has(.btn-mudo) .btn-jogar em { display: none; }
   .distancia { height: 32px; }
   .casa-barra { gap: 5px; padding: 0 6px; }
   .casa-mapa button { padding: 0 8px; gap: 4px; }
@@ -2547,6 +2563,7 @@ body:has(.em-sala.grande.room) .toasts { bottom: 14px; max-width: calc(100% - 18
   .peca-etiqueta { position: absolute; }
   .jogo-x::after, .jogo-regras::after, .cam-desliga::after, .peca-etiqueta::after, .bt-ritmos .chip-btn::after { content: ""; position: absolute; inset: -8px; }
   .bt-ritmos .chip-btn::after { inset: -5px -2px; }
+  .bt-parede button { position: relative; } .bt-parede button::after { content: ""; position: absolute; inset: -2px -8px -10px; }
   .lu-peca.pode::before { content: ""; position: absolute; inset: -35%; border-radius: 50%; }
   .ar-pad { margin-bottom: min(20px, 2.4vh); }
   button.st-resp { min-height: 40px; align-items: center; }

@@ -59,7 +59,8 @@ const settings = {
   distancia: store.get('distancia', false), // na casa, quem está longe no cômodo chega mais baixo
   casaToda: store.get('casaToda', false), // na casa, ouvir também quem está nos outros cômodos
   dePerto: store.get('dePerto', true), // tela compartilhada na casa: a câmera chega perto do telão
-  jogosVol: store.get('jogosVol', 60),
+  // o volume da Batucada, só para mim; o "jogosVol" é de quando a barra dela mexia no som de todos os jogos
+  batucada: store.get('batucada', { vol: store.get('jogosVol', 60), mudo: false }),
   ambiente: store.get('ambiente', false),
   ambienteVol: store.get('ambienteVol', 45),
 };
@@ -2618,10 +2619,8 @@ function criarSala() {
       camera: (pid) => sala.camera(pid),
       ligarCamera: toggleCamera,
       volume(v) {
-        if (v === undefined) return settings.jogosVol;
-        settings.jogosVol = v;
-        store.set('jogosVol', v);
-        somDosJogos();
+        if (v) store.set('batucada', (settings.batucada = v));
+        return settings.batucada;
       },
       aoMudar: renderCena,
     },
@@ -2629,7 +2628,7 @@ function criarSala() {
   setTimeout(() => sala.preparar(), 1200); // depois da animação de entrada, para nenhuma das duas engasgar
 }
 
-// A saída de som dos jogos: um volume só para eles, e mudo quando a pessoa está ensurdecida.
+// A saída de som dos jogos: muda quando a pessoa está ensurdecida. A Batucada tem, além disso, o volume dela.
 let saidaJogos = null;
 function somDosJogos() {
   if (!audioCtx) return null;
@@ -2637,7 +2636,7 @@ function somDosJogos() {
     saidaJogos = audioCtx.createGain();
     saidaJogos.connect(audioCtx.destination);
   }
-  saidaJogos.gain.value = state.deafened ? 0 : (settings.jogosVol / 100) ** 1.5 * 1.4;
+  saidaJogos.gain.value = state.deafened ? 0 : 0.65;
   return { ctx: audioCtx, saida: saidaJogos };
 }
 

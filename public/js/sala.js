@@ -168,12 +168,12 @@ export class Sala {
   ligar() {
     this.raiz.addEventListener('pointerdown', (e) => (this.toque = { x: e.clientX, y: e.clientY }));
     this.raiz.addEventListener('click', (e) => {
-      // Um boneco parado na frente do nome de um jogo não pode impedir ninguém de abrir o jogo.
+      // Um boneco parado na frente do nome de um jogo não pode impedir ninguém de abrir o jogo (nem de calar a Batucada).
       if (e.target.closest('.b-cabeca')) {
-        const nome = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.closest('.peca-etiqueta'));
+        const nome = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.closest('.peca-etiqueta, .bt-parede button'));
         if (nome) {
           e.stopPropagation(); // senão este mesmo toque conta como "fora do painel" e fecha o jogo
-          return nome.closest('.peca-etiqueta').click();
+          return nome.closest('button').click();
         }
       }
       if (e.target.closest('button, a, input, .boneco, .sala-peca, .jogo, .telao, .casa-barra')) return;
