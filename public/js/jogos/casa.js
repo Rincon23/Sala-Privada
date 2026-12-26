@@ -157,7 +157,7 @@ export class Jogos {
     const { ajuda } = this.el;
     ajuda.querySelector('h2').textContent = JOGOS[this.atual.id];
     const corpo = ajuda.querySelector('.dialog-body');
-    corpo.innerHTML = ajudaDe(this.atual.id);
+    corpo.innerHTML = ajudaDe(this.atual.id, this.atual.jogo.e?.modo);
     ajuda.showModal();
     corpo.scrollTop = 0;
   }

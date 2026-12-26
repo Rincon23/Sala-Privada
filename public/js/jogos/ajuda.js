@@ -1,11 +1,13 @@
 // As regras de cada jogo, para o botão de ajuda do painel. O texto conta o que o servidor faz de verdade (server/):
 // mudou uma regra lá, muda aqui também.
-import { carta, cartaUno } from './cartas.js';
+import { carta } from './cartas.js';
+import { MUNDOS, VOLTA } from './golfe-campos.js';
 import { GOLFE } from './golfe-regras.js';
 import { CHAPA, COBRA, INSTRUMENTOS, LETRAS, PASSOS, RASTRO, TINTA } from './regras.js';
 import { SINUCA } from './sinuca-regras.js';
 import { META as META_TRUCO, NOMES_MANILHAS } from './truco-regras.js';
-import { META as META_UNO } from './uno-regras.js';
+import { cartaUno } from './uno-cartas.js';
+import { MODOS, RODA, metaDe } from './uno-regras.js';
 
 const k = (...teclas) => teclas.map((t) => `<kbd>${t}</kbd>`).join(' ');
 const s = (ms) => `${ms / 1000} segundos`.replace('.', ',');
@@ -21,6 +23,65 @@ const SINAIS = [
   ['As', 1, 'empurre a bochecha com a língua'],
   ['7d', 0, 'mostre a ponta da língua'],
 ].map(([c, n, sinal]) => [carta(c), `${NOMES_MANILHAS[n]} <small>${['ouros', 'espadas', '', 'paus'][n]}</small>`, sinal]);
+
+// O que muda em cada versão do Uno: as regras e as cartas que só ela tem.
+const SO_DELA = {
+  oficial: [['+2 e +4 não se empilham: quem leva compra e perde a vez.', 'O +4 só vale para quem não tem a cor da mesa. Desconfiou? Desafie.']],
+  caseiro: [['Em cima de um +2 vale outro +2 ou um +4. Em cima de um +4, só outro +4.', 'Quem não tiver com o que responder compra tudo o que juntou. Aqui não há desafio.']],
+  setezero: [
+    ['O resto é igual ao Clássico.', '<b>Cortar</b>: se você tem o mesmo número da mesma cor que está na mesa, jogue mesmo fora da sua vez. O jogo segue a partir de você.'],
+    [['r7', '7', 'troque a sua mão inteira com a de alguém'], ['b0', '0', 'todos passam a mão para o lado em que o jogo anda']],
+  ],
+  perdao: [
+    ['Não tem o que jogar? Compre até vir uma que sirva, e jogue essa.', 'Tudo se empilha: responda com uma de comprar igual ou maior, de qualquer cor. Quem não tiver leva a soma.', 'Juntou <b>25 cartas</b>, está fora. Ganha quem bater ou sobrar por último.', 'O <b>7</b> troca de mão com alguém, e o <b>0</b> roda as mãos de todos.'],
+    [['rD', 'Descarta a cor', 'todas as suas cartas dessa cor saem junto'], ['gT', 'Pula todos', 'você joga de novo'], ['b+4', '+4 de cor', 'só serve na cor dela ou em outro +4'], ['xI+4', 'Inverte e +4', 'muda o lado, e o novo próximo compra quatro; em dois, volta para você'], ['x+6', '+6 e +10', 'quem leva compra tudo isso ou empilha'], ['xR', 'Roleta', 'o próximo escolhe uma cor e compra até ela aparecer']],
+  ],
+  flip: [
+    ['Toda carta tem dois lados. Começa no claro, e as cores do escuro são rosa, turquesa, laranja e roxo.', 'Nos leques em volta da mesa você vê o <b>outro lado</b> das cartas dos outros. É uma pista do que vem se alguém virar.'],
+    [['rV', 'Vira', 'mãos, monte e mesa passam para o outro lado'], ['g+1', '+1', 'o próximo compra uma e perde a vez'], ['x+2', '+2 coringa', 'escolha a cor, e o próximo compra duas; dá para desafiar'], ['o+5', '+5', 'o próximo compra cinco e perde a vez'], ['tT', 'Pula todos', 'você joga de novo'], ['z+C', 'Até a cor', 'escolha a cor, e o próximo compra até ela aparecer; dá para desafiar']],
+  ],
+  coringas: [
+    ['Não há cor nem número: toda carta serve sempre. O segredo é guardar a certa para quando alguém ficar com uma.'],
+    [['xPP', 'Pula dois', 'os dois próximos perdem a vez'], ['xA2', '+2 na mira', 'escolha quem compra duas; a pessoa não perde a vez'], ['xH', 'Troca', 'troque de mão com alguém. É obrigatório: se for a sua última, quem recebe ganha!']],
+  ],
+  ataque: [
+    ['Ninguém compra do monte: <b>aperta o lançador</b>, e a vez passa. Pode não sair nada, ou podem voar até sete cartas. Quanto mais tempo quieto, mais perto de disparar.'],
+    [['rL2', '2×', 'o próximo aperta duas vezes e perde a vez'], ['xL', 'Todos apertam', 'escolha a cor, e todos os outros apertam uma vez'], ['xLF', 'Até sair', 'o próximo aperta até voar alguma coisa'], ['yD', 'Descarta a cor', 'todas as suas cartas dessa cor saem junto'], ['bH', 'Troca', 'troque de mão com alguém; não serve para bater']],
+  ],
+  tres: [
+    ['A cada vez acendem de uma a três pilhas, e só essas valem.', 'Toda jogada <b>carrega</b> a pilha em que você jogou. Verde é tranquila, amarela já pode estourar, e a vermelha está por um fio.', 'Estourou na sua mão? Você compra a multa que está no meio da mesa, de 1 a 4, e a pilha volta ao zero.', 'Comprou e não quer jogar? Escolha uma pilha acesa para passar. Ela também carrega.', 'Para bater, a última carta não pode estourar a pilha.'],
+    [['rD2', 'Descarta duas', 'pode ir mais uma da mesma cor por cima'], ['xC', 'Coringa', 'a próxima carta nessa pilha pode ser qualquer uma'], ['xZ', 'Zera', 'a pilha volta ao zero e não carrega'], ['xG', 'Presente', 'se a pilha estourar, outra pessoa leva a multa']],
+  ],
+  roleta: [
+    ['O resto é igual ao Clássico.', ...RODA.map((r) => `<b>${r.nome}</b>: ${r.tem}.`)],
+    [['r3*', 'Número com espiral', 'o próximo gira a roda em vez de jogar']],
+  ],
+  prendas: [
+    ['Não há +2 nem +4: no lugar deles vêm as prendas, sorteadas pelo jogo.', 'Quem leva escolhe: compra duas e perde a vez, ou paga e joga normalmente.', 'Os outros dizem se valeu. Se mais da metade achar que não, a pessoa compra duas.'],
+    [['rQ', 'Prenda', 'o próximo paga ou compra duas'], ['xQ', 'Prenda coringa', 'igual, e você ainda escolhe a cor']],
+  ],
+  relampago: [
+    ['A vez é sorteada a cada jogada, e são só <b>9 segundos</b>. Quem demora compra duas.'],
+    [['rB', 'Tapa', 'todos os outros batem na mesa, e o último compra duas']],
+  ],
+  festa: [
+    ['<b>Cortar</b>: se você tem o mesmo número da mesma cor que está na mesa, jogue mesmo fora da sua vez.'],
+    [['rM', 'Aponta', 'todos apontam para alguém ao mesmo tempo. Cada dedo é uma carta, até cinco'], ['xW', 'Montinho', 'cada um põe uma carta da cor dele, sem efeito nenhum. Quem não tiver leva tudo'], ['xE', 'Elo', 'prenda duas pessoas: quando uma compra, a outra compra igual. Acaba quando alguém joga o Aponta']],
+  ],
+  duplas: [
+    ['Seu parceiro fica na sua frente. Antes da primeira carta, cada um passa uma para o outro.', 'Quem zera a mão recebe metade das cartas do parceiro. Se ele só tiver uma, você fica esperando.', 'A dupla ganha quando os dois estão sem nenhuma.'],
+    [['r2~', 'Número com setas', 'você e o parceiro passam uma carta um para o outro'], ['xJ', 'Joga o parceiro', 'escolha a cor, e a vez pula para ele. Se ele não tiver, você compra duas'], ['x+2+2', '+2 na dupla', 'o próximo e o parceiro dele compram duas cada um']],
+  ],
+  chuva: [['O resto é igual ao Clássico.'], [['xU1', 'Chuva de 1', 'escolha a cor, e todos os outros compram uma'], ['xU2', 'Chuva de 2', 'igual, mas são duas para cada um']]],
+};
+// Uma dobrinha por versão, para não virar um muro de texto. A que está na mesa já vem aberta.
+const VERSOES_UNO = () =>
+  Object.entries(MODOS)
+    .map(([id, m]) => {
+      const [regras, novas] = SO_DELA[id];
+      return `<details class="aj-versao" data-versao="${id}"><summary>${m.nome}</summary><p>${m.tem}</p><ul>${regras.map((r) => `<li>${r}</li>`).join('')}</ul>${novas ? cartas(novas.map(([c, nome, texto]) => [cartaUno(c), nome, texto])) : ''}</details>`;
+    })
+    .join('');
 
 // meta: o objetivo em uma frase. partes: [título, lista de frases ou html pronto].
 // teclado e toque: os controles de cada aparelho (só aparece o do aparelho de quem está lendo).
@@ -149,31 +210,34 @@ export const AJUDA = {
     teclado: `${k('Espaço')} perto da bola dá um chute forte, pelo alto.`,
   },
   uno: {
-    meta: 'Fique sem cartas antes dos outros.',
+    meta: 'Fique sem cartas antes dos outros. Antes de começar, escolha embaixo da mesa qual versão vai ser.',
     partes: [
       ['Como se joga', [
         'Cada um começa com sete cartas. Na sua vez, jogue uma da mesma cor, do mesmo número ou do mesmo símbolo que a da mesa.',
         'Não tem nenhuma? Compre uma. Se ela servir, dá para jogar na hora; se não, a vez passa.',
         '<b>Fale UNO</b> quando for ficar com uma carta só. Se esquecer e alguém pegar no flagra antes da próxima jogada, você compra duas.',
-        'Você tem 25 segundos por jogada. Se o tempo acabar, o jogo compra ou passa por você.',
+        'Você tem 25 segundos por jogada (9 no Flash). Se o tempo acabar, o jogo compra ou passa por você.',
         PINGUINS,
       ]],
-      ['Cartas especiais', cartas([
+      ['Cartas de sempre', cartas([
         [cartaUno('rP'), 'Pula', 'o próximo perde a vez'],
         [cartaUno('gI'), 'Inverte', 'o jogo muda de lado; em dois, você joga de novo'],
         [cartaUno('b+2'), '+2', 'o próximo compra duas e perde a vez'],
         [cartaUno('xC'), 'Coringa', 'serve sempre, e você escolhe a cor'],
         [cartaUno('x+4'), '+4', 'você escolhe a cor, e o próximo compra quatro e perde a vez'],
       ])],
-      ['Desafiar o +4 (regra oficial)', [
-        'O +4 só vale para quem não tem a cor da mesa, mas dá para blefar. Se você levou um e desconfia, desafie.',
-        'Era blefe: quem jogou compra as quatro, e você joga normalmente.',
-        'Não era: você compra seis e perde a vez.',
+      ['Desafiar', [
+        'Alguns coringas de comprar só valem para quem não tem a cor da mesa, mas dá para blefar: o <b>+4</b> no Clássico, 7 e 0, Spin, Flash, Party e H2O, e no Flip o <b>+2</b> e o que <b>compra até a cor</b>.',
+        'Era blefe: quem jogou compra no seu lugar, e você joga normalmente.',
+        'Não era: você compra tudo, mais duas, e perde a vez.',
       ]],
-      ['Empilhar +2 e +4 (regra caseira)', ['Em cima de um +2 vale jogar outro +2 ou um +4. Em cima de um +4, só outro +4.', 'Quem não tiver com o que responder compra tudo o que juntou. Aqui não há desafio.']],
-      ['Pontos', ['Quem bate soma as cartas que sobraram na mão dos outros: número vale o próprio número, pula, inverte e +2 valem <b>20</b>, e coringa e +4 valem <b>50</b>.', `Quem chega a <b>${META_UNO}</b> leva a mesa, e a conta recomeça.`]],
+      ['As versões', VERSOES_UNO()],
+      ['Pontos', [
+        'Quem bate soma as cartas que sobraram na mão dos outros: número vale o próprio número, carta de ação vale <b>20</b> e coringa vale <b>50</b>. Algumas versões mudam um ou outro valor.',
+        `Quem chega a <b>${metaDe('oficial')}</b> leva a mesa, e a conta recomeça. No No Mercy a meta é <b>${metaDe('perdao')}</b>, e cada um que caiu vale <b>250</b>.`,
+      ]],
     ],
-    teclado: `${k('←', '→')} escolhem a carta e ${k('Enter')} joga. ${k('C')} compra, ${k('U')} fala UNO e ${k('1')} a ${k('4')} escolhem a cor do coringa.`,
+    teclado: `${k('←', '→')} escolhem a carta e ${k('Enter')} joga. ${k('C')} compra, ${k('U')} fala UNO, os números escolhem a cor ou a pessoa, e ${k('Espaço')} bate na mesa e gira a roda.`,
     toque: 'Toque na carta para jogar. As que servem ficam acesas.',
   },
   ludo: {
@@ -278,7 +342,7 @@ export const AJUDA = {
     toque: 'Segure o lado esquerdo ou o direito da tela para fazer a curva.',
   },
   golfe: {
-    meta: 'Acerte os seis buracos com o menor número de tacadas.',
+    meta: 'Acerte os seis buracos do mundo escolhido com o menor número de tacadas.',
     partes: [
       ['Como se joga', [
         'Todo mundo joga o mesmo buraco ao mesmo tempo, cada um com a sua bola. As bolas não batem umas nas outras.',
@@ -286,7 +350,20 @@ export const AJUDA = {
         'Quando falta só uma pessoa, ela tem mais 25 segundos.',
         'O <b>par</b> é em quantas tacadas um bom jogador costuma acertar.',
       ]],
-      ['No caminho', ['<b>Areia</b>: segura a bola.', '<b>Água</b>: a bola volta para onde estava, e conta uma tacada a mais.', '<b>Setas</b>: empurram a bola.', '<b>Moinhos e portões</b>: espere a hora certa de bater.']],
+      ['Os mundos', [
+        'Toque num mundo, antes de começar, para escolher onde vai ser a partida. Cada um tem seis buracos.',
+        ...MUNDOS.map((m) => `<b>${m.nome}</b>: ${m.tem}.`),
+        `<b>${VOLTA.nome}</b>: ${VOLTA.tem}.`,
+      ]],
+      ['No caminho', [
+        '<b>Areia e neve fofa</b>: seguram a bola. No <b>gelo</b> ela quase não freia.',
+        '<b>Água, chocolate, gosma e o vazio do espaço</b>: a bola volta para onde estava, e conta uma tacada a mais. Com o <b>alçapão</b> aberto é igual; ele treme antes de abrir.',
+        '<b>Setas</b> empurram, <b>jujubas</b> jogam longe, e o que <b>gira</b> leva a bola junto.',
+        '<b>Rampas</b>: com força, a bola voa por cima do que estiver na frente. Devagar, ela volta.',
+        '<b>Canhões e portais</b>: a bola entra de um lado e sai do outro. O canhão só vai; o portal também volta, com a mesma cor nas duas pontas.',
+        '<b>Planetas</b> puxam a bola e entortam o caminho.',
+        '<b>Moinhos, portões e tudo o que rola</b>: espere a hora certa de bater.',
+      ]],
     ],
     teclado: `Clique, puxe para trás e solte. Ou mire com ${k('←', '→')}, escolha a força com ${k('↑', '↓')} e bata com ${k('Espaço')}.`,
     toque: 'Toque, puxe para trás e solte. Quanto mais longe, mais forte.',
@@ -358,11 +435,12 @@ export const AJUDA = {
   },
 };
 
-// O miolo do diálogo de ajuda.
-export function ajudaDe(jogo) {
+// O miolo do diálogo de ajuda. versao: a que está na mesa, nos jogos que têm várias.
+export function ajudaDe(jogo, versao = '') {
   const a = AJUDA[jogo];
   const parte = ([titulo, corpo]) => `<section><h3>${titulo}</h3>${Array.isArray(corpo) ? `<ul>${corpo.map((t) => `<li>${t}</li>`).join('')}</ul>` : corpo}</section>`;
   // Sem versão de toque, o texto do teclado some no celular junto com o título.
   const controles = a.teclado ? `<section class="${a.toque ? '' : 'so-teclado'}"><h3>Controles</h3><p><span class="so-teclado">${a.teclado}</span>${a.toque ? `<span class="so-toque">${a.toque}</span>` : ''}</p></section>` : '';
-  return `<p class="aj-meta">${a.meta}</p>${a.partes.map(parte).join('')}${controles}`;
+  const html = `<p class="aj-meta">${a.meta}</p>${a.partes.map(parte).join('')}${controles}`;
+  return versao ? html.replace(`data-versao="${versao}"`, '$& open') : html;
 }

@@ -1,7 +1,6 @@
-// Os baralhos da casa e a mesa de feltro onde eles são jogados (Uno, Truco e Mentiroso).
+// O baralho comum e a mesa de feltro onde se joga Uno, Truco e Mentiroso. As cartas do Uno estão em uno-cartas.js.
 // Tudo é desenhado em SVG, para a carta ficar nítida na mão, na mesa e no leque dos outros.
 import { limpo, semPressa } from './comum.js';
-import { CORES, valorDe } from './uno-regras.js';
 
 const TINTA = '#1b1b22';
 const PAPEL = '#fffaf0';
@@ -110,55 +109,11 @@ function facaBaralho(c) {
   return `${canto}<g transform="rotate(180 125 175)">${canto}</g>${miolo}`;
 }
 
-// ---------- o baralho do Uno ----------
-
-const PRETO = '#17181d';
-const inclinada = 'transform="rotate(28 100 150)"';
-// A elipse das quatro cores do coringa, em quatro fatias.
-const QUATRO = (cx, cy, rx, ry) =>
-  Object.values({ a: CORES.r, b: CORES.b, c: CORES.g, d: CORES.y })
-    .map((cor, k) => {
-      const [x0, y0] = [[-rx, 0], [0, -ry], [rx, 0], [0, ry]][k];
-      const [x1, y1] = [[0, -ry], [rx, 0], [0, ry], [-rx, 0]][k];
-      return `<path d="M${cx} ${cy}L${cx + x0} ${cy + y0}A${rx} ${ry} 0 0 1 ${cx + x1} ${cy + y1}Z" fill="${cor}"/>`;
-    })
-    .join('');
-const mini = (x, y, g, cor, k) => `<g transform="translate(${x} ${y}) rotate(${g}) scale(${k})"><rect x="-23" y="-35" width="46" height="70" rx="8" fill="${PAPEL}" stroke="${PRETO}" stroke-width="3"/><rect x="-17" y="-29" width="34" height="58" rx="5" fill="${cor}"/><ellipse rx="10" ry="22" transform="rotate(28)" fill="${PAPEL}" fill-opacity="0.900"/></g>`;
-const seta = 'M-46-9H8V-29L46 2 8 33V13H-46Z';
-const giro = (cor, k, x, y, t) => `<g transform="translate(${x} ${y}) rotate(-52) scale(${k})" fill="${cor}" stroke="${PRETO}" stroke-width="${t}" stroke-linejoin="round" paint-order="stroke"><path d="${seta}" transform="translate(8 -26)"/><path d="${seta}" transform="translate(-8 26) rotate(180)"/></g>`;
-const proibido = (cor, k, x, y, t) => `<g transform="translate(${x} ${y}) scale(${k})" fill="none" stroke-linecap="round"><g stroke="${PRETO}" stroke-width="${22 + t}"><circle r="40"/><path d="M-27 27 27-27"/></g><g stroke="${cor}" stroke-width="20"><circle r="40"/><path d="M-27 27 27-27"/></g></g>`;
-
-function facaUno(c, pintada) {
-  const v = valorDe(c);
-  const cor = c[0] === 'x' ? (pintada ? CORES[pintada] : PRETO) : CORES[c[0]];
-  const sinal = '6' === v || '9' === v ? ` text-decoration="underline"` : '';
-  const texto = (t, x, y, tam, tinta, grosso) => `<text x="${x}" y="${y}" font-size="${tam}" font-weight="900" text-anchor="middle" fill="${tinta}" stroke="${PRETO}" stroke-width="${grosso}" stroke-linejoin="round" paint-order="stroke"${sinal}>${t}</text>`;
-  let centro;
-  let canto;
-  if (v === 'P') [centro, canto] = [proibido(cor, 1.15, 100, 150, 9), proibido(PAPEL, 0.33, 36, 42, 14)];
-  else if (v === 'I') [centro, canto] = [giro(cor, 1.02, 100, 150, 9), giro(PAPEL, 0.34, 37, 43, 14)];
-  else if (v === 'C') [centro, canto] = ['', `<g transform="rotate(28 34 42)">${QUATRO(34, 42, 11, 18)}<ellipse cx="34" cy="42" rx="11" ry="18" fill="none" stroke="${PAPEL}" stroke-width="3"/></g>`];
-  else if (v === '+2') [centro, canto] = [mini(80, 172, 14, cor, 1.3) + mini(118, 130, 14, cor, 1.3), texto('+2', 38, 54, 38, PAPEL, 7)];
-  else if (v === '+4') [centro, canto] = [mini(66, 190, 14, CORES.g, 1.15) + mini(88, 126, 14, CORES.b, 1.15) + mini(112, 178, 14, CORES.r, 1.15) + mini(132, 112, 14, CORES.y, 1.15), texto('+4', 38, 54, 38, PAPEL, 7)];
-  else {
-    // O número tem uma sombra dura para o lado, como nas cartas impressas.
-    const n = (x, y, tinta, g) => texto(v, x, y, 158, tinta, g);
-    [centro, canto] = [`<g transform="translate(100 150) skewX(-8) translate(-100 -150)">${n(94, 211, PRETO, 12)}${n(101, 205, cor, 10)}</g>`, texto(v, 32, 55, 46, PAPEL, 8)];
-  }
-  const elipse = v === 'C' ? `<g ${inclinada}>${QUATRO(100, 150, 68, 122)}<ellipse cx="100" cy="150" rx="68" ry="122" fill="none" stroke="${PAPEL}" stroke-width="7"/></g>` : `<ellipse cx="100" cy="150" rx="70" ry="124" ${inclinada} fill="${PAPEL}"/>`;
-  return `<rect x="9" y="9" width="182" height="282" rx="15" fill="${cor}"/>${elipse}${centro}${canto}<g transform="rotate(180 100 150)">${canto}</g>`;
-}
-const VERSO_UNO = `<rect x="9" y="9" width="182" height="282" rx="15" fill="${PRETO}"/><ellipse cx="100" cy="150" rx="70" ry="124" ${inclinada} fill="${CORES.r}"/>
-  <g transform="rotate(-24 100 150)" font-size="74" font-weight="900" text-anchor="middle" stroke-linejoin="round" paint-order="stroke"><text x="95" y="180" fill="${PRETO}" stroke="${PRETO}" stroke-width="13">UNO</text><text x="100" y="175" fill="#ffd13a" stroke="${PRETO}" stroke-width="9">UNO</text></g>`;
-
 // ---------- as cartas prontas ----------
 
 const pronta = new Map(); // cada desenho é montado uma vez só
 const guardar = (chave, faz) => pronta.get(chave) || (pronta.set(chave, faz()), pronta.get(chave));
 
-export const cartaUno = (c, pintada = '', classe = '') =>
-  `<span class="ct ct-uno ${classe}">${guardar(`u${c}${pintada}`, () => `<svg viewBox="0 0 200 300" aria-hidden="true">${facaUno(c, pintada)}</svg>`)}</span>`;
-export const versoUno = (classe = '') => `<span class="ct ct-uno ${classe}">${guardar('uverso', () => `<svg viewBox="0 0 200 300" aria-hidden="true">${VERSO_UNO}</svg>`)}</span>`;
 export const carta = (c, classe = '') => `<span class="ct ct-fr ${classe}">${guardar(`b${c}`, () => `<svg viewBox="0 0 250 350" aria-hidden="true">${facaBaralho(c)}</svg>`)}</span>`;
 export const verso = (classe = '') => `<span class="ct ct-fr ct-verso ${classe}"><i></i></span>`;
 

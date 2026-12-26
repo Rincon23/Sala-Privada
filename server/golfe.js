@@ -1,6 +1,7 @@
 // Quintal: minigolfe de 1 a 6. Todo mundo joga o mesmo buraco ao mesmo tempo, cada um com a sua bola; ganha
-// quem gastar menos tacadas nos seis buracos.
-import { CAMPOS, GOLFE, noCampo, tacada } from '../public/js/jogos/golfe-regras.js';
+// quem gastar menos tacadas nos seis buracos do mundo escolhido.
+import { CAMPOS, JEITOS_GOLFE, camposDe } from '../public/js/jogos/golfe-campos.js';
+import { GOLFE, molhado, noCampo, tacada } from '../public/js/jogos/golfe-regras.js';
 import { cadeiras, entre, real } from './ajudas.js';
 
 const RESPIRO_MS = 4200; // o placar entre um buraco e outro
@@ -8,26 +9,46 @@ const ULTIMO_MS = 25_000; // quem ficou por último não segura os outros mais q
 const PASSO = 8; // o tamanho do quadradinho do mapa que o pinguim usa
 
 // Quantos quadradinhos faltam até o buraco a partir de cada canto do campo, desviando de parede e água.
+const LONGE = 200; // daqui não se chega
 const mapas = new Map();
 function mapaDe(c) {
   if (mapas.has(c)) return mapas.get(c);
   const [w, h] = [GOLFE.largura / PASSO, GOLFE.altura / PASSO];
   const d = Array(w * h).fill(Infinity);
-  const bom = (x, y) => x >= 0 && y >= 0 && x < w && y < h && noCampo(c, (x + 0.5) * PASSO, (y + 0.5) * PASSO) && !(c.agua || []).some(([ax, ay, rx, ry]) => (((x + 0.5) * PASSO - ax) / rx) ** 2 + (((y + 0.5) * PASSO - ay) / ry) ** 2 < 1.1);
-  const fila = [[Math.floor(c.buraco[0] / PASSO), Math.floor(c.buraco[1] / PASSO)]];
-  d[fila[0][1] * w + fila[0][0]] = 0;
+  const casa = (x, y) => Math.floor(y / PASSO) * w + Math.floor(x / PASSO);
+  const bom = (x, y) => x >= 0 && y >= 0 && x < w && y < h && noCampo(c, (x + 0.5) * PASSO, (y + 0.5) * PASSO) && !molhado(c, (x + 0.5) * PASSO, (y + 0.5) * PASSO);
+  // Os atalhos: a cada lugar aonde se chega por cano, portal ou pulo, de onde se sai.
+  const atalhos = new Map();
+  const ligar = (para, de) => atalhos.set(para, [...(atalhos.get(para) || []), de]);
+  for (const [x, y, sx, sy, ang, forca, salta] of c.canos || []) {
+    const voa = salta ? forca * 0.38 * salta : 0;
+    ligar(casa(sx + Math.cos((ang * Math.PI) / 180) * voa, sy + Math.sin((ang * Math.PI) / 180) * voa), casa(x, y));
+  }
+  for (const [a, b, x, y] of c.portais || []) {
+    ligar(casa(a, b), casa(x, y));
+    ligar(casa(x, y), casa(a, b));
+  }
+  for (const [x, y, rw, rh, lado] of c.rampas || []) {
+    const [dx, dy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][lado];
+    const [mx, my] = [x + rw / 2, y + rh / 2];
+    for (let k = 32; k < 110; k += 6) ligar(casa(mx + dx * (rw / 2 + k), my + dy * (rh / 2 + k)), casa(mx, my));
+  }
+  const fila = [casa(...c.buraco)];
+  d[fila[0]] = 0;
+  const chegar = (n, v) => {
+    if (d[n] < Infinity) return;
+    d[n] = v;
+    fila.push(n);
+  };
   for (let k = 0; k < fila.length; k++) {
-    const [x, y] = fila[k];
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const [a, b] = [x + dx, y + dy];
-      if (!bom(a, b) || d[b * w + a] < Infinity) continue;
-      d[b * w + a] = d[y * w + x] + 1;
-      fila.push([a, b]);
-    }
+    const n = fila[k];
+    const [x, y] = [n % w, Math.floor(n / w)];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (bom(x + dx, y + dy)) chegar(n + dy * w + dx, d[n] + 1);
+    for (const de of atalhos.get(n) || []) chegar(de, d[n] + 2);
   }
   const falta = (x, y) => {
-    const v = d[Math.floor(y / PASSO) * w + Math.floor(x / PASSO)];
-    return v === undefined || v === Infinity ? 60 : v < 3 ? Math.hypot(x - c.buraco[0], y - c.buraco[1]) / PASSO : v;
+    const v = d[casa(x, y)];
+    return v === undefined || v === Infinity ? LONGE : v < 3 ? Math.hypot(x - c.buraco[0], y - c.buraco[1]) / PASSO : v;
   };
   mapas.set(c, falta);
   return falta;
@@ -36,14 +57,15 @@ function mapaDe(c) {
 export function golfe(mesa) {
   let timer = null; // o fim do buraco ou o começo do próximo
   let esperas = []; // a tacada de cada um que ainda está rolando, ou o pinguim pensando
-  const e = { fase: 'mesa', buraco: 0, entre: false, ate: 0, bolas: [], cartao: [] }; // bolas: { x, y, n: tacadas, fim, rola: até quando }
+  // mundo: o escolhido para a próxima partida. campos: os buracos da partida de agora. bolas: { x, y, n: tacadas, fim, rola: até quando }
+  const e = { fase: 'mesa', mundo: 'quintal', campos: camposDe('quintal'), buraco: 0, entre: false, ate: 0, bolas: [], cartao: [] };
   const parar = () => {
     clearTimeout(timer);
     esperas.forEach(clearTimeout);
     esperas = [];
     Object.assign(e, { entre: false, bolas: [], cartao: [] });
   };
-  const campo = () => CAMPOS[e.buraco];
+  const campo = () => CAMPOS[e.campos[e.buraco]];
   const somar = () => e.j.forEach((x, i) => x && (x.pontos = e.cartao[i].reduce((a, b) => a + (b || 0), 0)));
 
   const abrir = (n) => {
@@ -65,7 +87,7 @@ export function golfe(mesa) {
       e.cartao[i][e.buraco] = b.n;
     });
     somar();
-    if (e.buraco + 1 >= CAMPOS.length) {
+    if (e.buraco + 1 >= e.campos.length) {
       e.fase = 'fim';
       return mesa.estado();
     }
@@ -87,11 +109,11 @@ export function golfe(mesa) {
     const dura = (r.cam.length / 2 - 1) * (1000 / 30);
     b.n++;
     b.rola = agora + dura + 120;
-    mesa.todos({ ev: 'tacada', i, t: agora, n: b.n, cam: r.cam, bate: r.bate, entrou: r.entrou, agua: r.agua });
+    mesa.todos({ ev: 'tacada', i, t: agora, n: b.n, ...r });
     clearTimeout(esperas[i]);
     esperas[i] = setTimeout(() => {
       if (e.fase !== 'jogando' || e.bolas[i] !== b) return;
-      if (r.agua) b.n++; // molhou: volta para onde estava, com uma tacada a mais
+      if (r.caiu) b.n++; // caiu na água ou no alçapão: volta para onde estava, com uma tacada a mais
       else [b.x, b.y] = r.cam.slice(-2);
       b.rola = 0;
       if (r.entrou || b.n >= GOLFE.limite) {
@@ -125,9 +147,9 @@ export function golfe(mesa) {
         const [ang, forca] = [k % 4 === 0 ? direto + (Math.random() - 0.5) * 0.3 : Math.random() * Math.PI * 2, 0.15 + Math.random() * 0.85];
         const v = GOLFE.forca * forca;
         const r = tacada(c, b.x, b.y, Math.cos(ang) * v, Math.sin(ang) * v, mesa.agora() + 60);
-        const nota = r.entrou ? -10 : r.agua ? 90 : falta(...r.cam.slice(-2));
+        const nota = r.entrou ? -10 : r.caiu ? LONGE + 50 : falta(...r.cam.slice(-2));
         if (nota < melhor.nota) melhor = { nota, ang, forca };
-        if (k % 4 === 3) await new Promise((ok) => setImmediate(ok));
+        if (k % 2) await new Promise((ok) => setImmediate(ok)); // um respiro para o resto do servidor
       }
       if (e.fase !== 'jogando' || e.bolas[i] !== b || !e.j[i]?.pinguim) return;
       bater(i, melhor.ang + (Math.random() - 0.5) * 0.09, melhor.forca * (0.94 + Math.random() * 0.12));
@@ -141,6 +163,7 @@ export function golfe(mesa) {
       parar();
       e.fase = 'jogando';
       for (const x of e.j) if (x) x.pontos = 0;
+      e.campos = camposDe(e.mundo);
       e.cartao = e.j.map(() => []);
       abrir(0);
     },
@@ -162,6 +185,11 @@ export function golfe(mesa) {
       if (m.acao === 'levantar') return this.saiu(p);
       if (lugares.acao(p, m)) return;
       const i = lugares.lado(p.id);
+      if (m.acao === 'mundo') {
+        if (e.fase === 'jogando' || i < 0 || !JEITOS_GOLFE.some((x) => x.id === m.mundo)) return;
+        e.mundo = m.mundo;
+        return mesa.estado();
+      }
       if (i < 0 || e.fase !== 'jogando' || m.acao !== 'bater') return;
       const [ang, forca] = [real(m.ang), real(m.forca)];
       if (ang !== null && forca !== null) bater(i, ang, forca);
