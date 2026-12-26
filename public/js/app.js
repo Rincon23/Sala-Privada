@@ -2605,6 +2605,7 @@ function criarSala() {
   jogos = new Jogos({
     pecas: $$('.sala-peca'),
     painel: $('#jogo'),
+    ajuda: $('#jogo-ajuda'),
     botoes: $('#sala-jogar'),
     app: {
       send,
@@ -2614,6 +2615,8 @@ function criarSala() {
       audio: somDosJogos,
       aviso: toast,
       festejar: (que, jogo) => sala.comemorar(que, jogo),
+      camera: (pid) => sala.camera(pid),
+      ligarCamera: toggleCamera,
       volume(v) {
         if (v === undefined) return settings.jogosVol;
         settings.jogosVol = v;
@@ -2778,6 +2781,7 @@ function renderCena() {
     sala.atualizarTv();
     renderMapa();
   }
+  jogos?.cameras();
   renderClima();
   renderJogos();
 }

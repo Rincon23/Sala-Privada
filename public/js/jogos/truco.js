@@ -1,5 +1,6 @@
 // Quintal: Truco na mesa do bar, mano a mano ou em duplas. A sua dupla é quem senta na sua frente.
-import { carta, emVolta, fotoDe, gritar, lugar, minhaMao, nomeDaCarta, torto, verso, voar } from './cartas.js';
+import { Cameras } from './cameras.js';
+import { carta, emVolta, fotoDe, gritar, ladoDaMesa, lugar, minhaMao, nomeDaCarta, torto, verso, voar } from './cartas.js';
 import { bip, el, juntar, limpo, semPressa, troca } from './comum.js';
 import { Mesa, Relogio } from './mesa.js';
 import { META, NOMES_MANILHAS, PEDIDOS, forca, podePedir, proximo, timeDe } from './truco-regras.js';
@@ -30,6 +31,8 @@ export class Truco {
     </div>`);
     this.q = (s) => this.painel.querySelector(s);
     this.q('.mc-recado').after(this.relogio.el);
+    this.cams = new Cameras(casa);
+    this.q('.mc-lugares').after(this.cams.el);
     const rodape = el('<div class="mc-rodape"></div>');
     rodape.append(this.q('.tr-botoes'), this.mesa.botoes);
     this.painel.append(rodape);
@@ -80,6 +83,17 @@ export class Truco {
     if (!this.minhaVez || !this.mao[k]) return;
     this.casa.jogar('jogar', { k, c: this.mao[k], coberta: this.virada });
     this.virada = false;
+  }
+
+  // A câmera de cada um na mesa, para os sinais. As duplas veem o parceiro, e os rivais também.
+  cameras() {
+    if (!this.casa.aberto()) return this.cams.parar();
+    const { e, lado } = this;
+    this.cams.mostrar(this.lugares.map(([i, onde]) => ({ p: e.j[i], lado: ladoDaMesa(onde), eu: i === lado })));
+  }
+
+  quadro() {
+    this.cams.quadro();
   }
 
   resumo() {
@@ -229,6 +243,7 @@ export class Truco {
 
     const quais = naMesa ? [0, 1, 2, 3] : e.roda;
     const onde = emVolta(quais, lado, true);
+    this.lugares = quais.map((i) => [i, onde[i]]);
     troca(
       this.q('.mc-lugares'),
       quais
@@ -243,6 +258,8 @@ export class Truco {
         .join(''),
     );
 
+    this.cameras();
+
     // As cartas da vaza, cada uma na frente de quem jogou.
     this.q('.un-vitrine').hidden = !naMesa;
     const passo = { baixo: [0, 1], cima: [0, -1], esq: [-1, 0], dir: [1, 0] };
@@ -250,8 +267,7 @@ export class Truco {
       this.q('.tr-centro'),
       e.mesa
         .map(({ i, c }, k) => {
-          const [x, y] = onde[i] || [50, 100];
-          const [dx, dy] = passo[y > 90 ? 'baixo' : x < 12 ? 'esq' : x > 88 ? 'dir' : 'cima'];
+          const [dx, dy] = passo[ladoDaMesa(onde[i] || [50, 100])];
           const levou = e.passo === 'vaza' || e.passo === 'fim';
           return `<span data-de="${i}" class="${levou && e.levou === i ? 'levou' : levou && e.levou >= 0 ? 'perdeu' : ''}" style="--dx:${dx};--dy:${dy};--gira:${torto(k + i * 3 + e.vazas.length * 5, 9)}deg">${c === '?' ? verso() : carta(c) + this.selo(c)}</span>`;
         })

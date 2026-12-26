@@ -940,6 +940,31 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 5px
 .tb-promo button { width: 58px; height: 58px; padding: 6px; border: 0; border-radius: 12px; background: #b07c52; cursor: pointer; }
 .tb-promo button:hover, .tb-promo button:focus-visible { background: #55b36b; }
 
+/* ---------- a ajuda com as regras ---------- */
+
+#jogo-ajuda { width: min(620px, calc(100% - 24px)); }
+.aj { gap: 18px; font-size: 15px; line-height: 1.5; outline: none; overscroll-behavior: contain; }
+.aj p { margin: 0; }
+.aj .aj-meta { font-size: 17px; font-weight: 600; text-wrap: pretty; }
+.aj section { display: grid; gap: 8px; }
+.aj section.so-teclado { display: grid; }
+.aj h3 { font-size: 15px; color: var(--accent); }
+.aj ul { margin: 0; padding: 0 0 0 18px; display: grid; gap: 6px; }
+.aj li::marker { color: var(--faint); }
+.aj .aj-cartas, .aj .aj-cores { padding: 0; list-style: none; }
+.aj .aj-cartas { --w: 40px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px 16px; }
+.aj-cartas li { display: flex; align-items: center; gap: 12px; line-height: 1.35; }
+.aj-cartas .ct { flex: none; }
+.aj-cartas li > span:last-child { display: grid; gap: 1px; }
+.aj-cartas small { color: var(--muted); font-size: 13px; font-weight: 500; }
+.aj-cores li { display: flex; align-items: center; gap: 10px; }
+.aj-cores i { flex: none; width: 24px; height: 24px; border-radius: 6px; background: var(--c); }
+.aj .aj-ordem { display: flex; flex-wrap: wrap; gap: 5px; }
+.aj-ordem b { display: grid; place-items: center; width: 34px; height: 44px; border-radius: 7px; background: #fffaf0; color: #1b1b22; font-family: Georgia, "Times New Roman", serif; font-size: 20px; }
+.aj kbd { min-width: 22px; padding: 1px 6px; }
+.jogo-topo .jogo-regras { color: var(--accent); }
+@media (hover: none) { .aj section.so-teclado { display: none; } }
+
 /* ---------- a mesa de cartas: Uno, Truco e Mentiroso ---------- */
 
 .jogo[data-jogo="uno"], .jogo[data-jogo="truco"], .jogo[data-jogo="mentiroso"] { width: min(800px, calc(100% - 24px)); }
@@ -1126,6 +1151,31 @@ button.sn-cad { cursor: pointer; } button.sn-cad:hover { background: var(--panel
 .tr-vazas { grid-column: 1 / -1; display: flex; justify-content: center; gap: 5px; margin-top: 3px; }
 .tr-vazas s { width: 13px; height: 13px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--panel-3); }
 .tr-vazas .nossa { background: var(--ok); box-shadow: none; } .tr-vazas .deles { background: var(--danger); box-shadow: none; } .tr-vazas .empate { background: var(--faint); box-shadow: none; }
+/* as câmeras em volta da mesa (truco): na esquerda do nome, ou em cima dele para quem está dos lados.
+   O nome da frente anda meia câmera para a direita, senão a câmera dele iria para trás da de quem está na esquerda */
+.mc-mesa { --cam: clamp(56px, min(calc(var(--alt) * 0.4), 24cqw), 170px); --placa: 46px; }
+.cam { position: absolute; z-index: 3; width: var(--cam); height: var(--cam); }
+.cam[data-lado="cima"] { right: calc(50% + var(--placa) - var(--cam) / 2); top: -13px; }
+.mc-mesa:has(.cam[data-lado="cima"]) .mc-lugar[data-lado="cima"] { margin-left: calc(var(--cam) / 2); }
+.cam[data-lado="baixo"] { right: calc(50% + var(--placa) + 14px); bottom: -18px; }
+.cam[data-lado="baixo"]:not(.perto) { width: calc(var(--cam) * 0.8); height: calc(var(--cam) * 0.8); }
+.cam[data-lado="esq"] { left: -4px; bottom: calc(50% + 24px); }
+.cam[data-lado="dir"] { right: -4px; bottom: calc(50% + 24px); }
+.cam-bola { position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 50%; overflow: hidden; background: #000; box-shadow: 0 0 0 3px var(--c), 0 6px 16px rgba(0, 0, 0, 0.5); cursor: zoom-in; }
+.cam.speaking .cam-bola { box-shadow: 0 0 0 5px var(--c), 0 6px 16px rgba(0, 0, 0, 0.5); }
+.cam.espelho .cam-bola { transform: scaleX(-1); }
+/* o tamanho e o transform vêm da bolinha do boneco, que põe o rosto no meio */
+.cam video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: 0 0; transition: transform 0.55s cubic-bezier(0.25, 0.6, 0.3, 1); }
+.cam.perto { --cam: min(calc(var(--alt) * 0.92), 420px); z-index: 7; top: 50%; bottom: auto; translate: 0 -50%; }
+.cam.perto:is([data-lado="cima"], [data-lado="baixo"]) { right: 50%; translate: 50% -50%; }
+.cam.perto .cam-bola { cursor: zoom-out; box-shadow: 0 0 0 4px var(--c), 0 16px 40px rgba(0, 0, 0, 0.65); }
+.cam-desliga { position: absolute; right: 2%; bottom: 2%; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--panel-3); color: var(--text); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); cursor: pointer; }
+.cam-desliga .i { width: 15px; height: 15px; }
+.cam-liga { position: absolute; z-index: 3; right: calc(50% + var(--placa) + 14px); top: 100%; translate: 0 -50%; display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px 0 11px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 650; white-space: nowrap; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); cursor: pointer; }
+.cam-liga:hover { background: var(--accent-hover); }
+.cam-liga .i { width: 17px; height: 17px; }
+@container (max-width: 330px) { .cam-liga { padding: 0 11px; } .cam-liga span { display: none; } }
+
 .mc-lugar.dupla .mc-placa { background: color-mix(in srgb, var(--accent) 20%, var(--panel)); }
 .tr-centro { --w: clamp(48px, calc(var(--alt) * 0.225), 80px); position: absolute; z-index: 3; left: 50%; top: 54%; }
 .tr-centro > span { position: absolute; left: calc(var(--w) / -2); top: calc(var(--w) * -0.7); width: var(--w); translate: calc(var(--dx) * var(--w) * 1.08) calc(var(--dy) * var(--w) * 0.5); rotate: var(--gira); transition: scale 0.25s, filter 0.25s; }
@@ -1217,6 +1267,7 @@ button.sn-cad { cursor: pointer; } button.sn-cad:hover { background: var(--panel
   .mc-rodape { align-content: start; min-height: 96px; } /* duas linhas sempre: a tela não pula quando chega a vez */
   .mc[data-fase="mesa"] .mc-rodape, .mc[data-fase="fim"] .mc-rodape { min-height: 0; }
   .tr { --resto: 390px; } .mt { --resto: 336px; }
+  .mc-mesa { --cam: clamp(50px, min(calc(var(--alt) * 0.34), 24cqw), 100px); --placa: 38px; } .cam-liga { height: 32px; padding: 0 10px 0 8px; gap: 5px; font-size: 12.5px; }
   .tr-placar { gap: 8px; } .tr-time { padding: 6px 12px; } .tr-time b { grid-row: 1; font-size: 26px; } .tr-tentos { display: none; } .tr-vale { min-width: 84px; }
   .tr-centro { --w: 50px; } .tr-vira { --w: 42px; left: 75%; top: 77%; }
   .mt-centro { flex-direction: column; gap: 32px; inset: 0; } .mt-pede { --w: 50px; } .mt-monte { --w: 48px; }
@@ -1248,6 +1299,7 @@ button.sn-cad { cursor: pointer; } button.sn-cad:hover { background: var(--panel
   .mc-mesa { --alt: inherit; position: absolute; grid-area: 1 / 1 / auto / 2; } /* fora da conta das linhas: senão a altura dela espalha o resto */
   .mc > :not(.mc-mesa):not(.mc-voa) { grid-column: 2; }
   /* deitado, o celular passa dos 820 de largura, mas a mesa é a pequena do mesmo jeito */
+  .mc-mesa { --cam: clamp(50px, min(calc(var(--alt) * 0.34), 12.5cqw), 100px); --placa: 40px; } .cam-liga { height: 32px; padding: 0 10px 0 8px; gap: 5px; font-size: 12.5px; }
   .mc-placa { height: 32px; max-width: 112px; gap: 5px; padding: 0 9px 0 3px; font-size: 12.5px; }
   .mc-placa b { min-width: 20px; padding: 1px 5px; font-size: 12px; }
   .mc-foto { width: 26px; height: 26px; font-size: 13px; }
@@ -2490,9 +2542,10 @@ body:has(.em-sala.grande.room) .toasts { bottom: 14px; max-width: calc(100% - 18
 
 /* No dedo, a área que responde é maior que o desenho. */
 @media (pointer: coarse) {
-  .jogo-x, .peca-etiqueta, .bt-ritmos .chip-btn { position: relative; }
+  .jogo-x, .jogo-regras, .cam-desliga, .peca-etiqueta, .bt-ritmos .chip-btn { position: relative; }
+  .cam-desliga { position: absolute; }
   .peca-etiqueta { position: absolute; }
-  .jogo-x::after, .peca-etiqueta::after, .bt-ritmos .chip-btn::after { content: ""; position: absolute; inset: -8px; }
+  .jogo-x::after, .jogo-regras::after, .cam-desliga::after, .peca-etiqueta::after, .bt-ritmos .chip-btn::after { content: ""; position: absolute; inset: -8px; }
   .bt-ritmos .chip-btn::after { inset: -5px -2px; }
   .lu-peca.pode::before { content: ""; position: absolute; inset: -35%; border-radius: 50%; }
   .ar-pad { margin-bottom: min(20px, 2.4vh); }

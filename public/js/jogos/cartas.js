@@ -188,6 +188,9 @@ export function emVolta(quais, eu, aoContrario = false) {
   return l;
 }
 
+// Em que lado da mesa fica um lugar.
+export const ladoDaMesa = ([x, y]) => (x < 12 ? 'esq' : x > 88 ? 'dir' : y > 90 ? 'baixo' : 'cima');
+
 const PINGUIM = (cor) => `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3c9 0 14 7 14 17v20H6V20C6 10 11 3 20 3Z" fill="#26303f"/><path d="M20 13c3-4 11-2 11 6 0 7-3 9-3 21H12c0-12-3-14-3-21 0-8 8-10 11-6Z" fill="#f7f5ee"/><circle cx="15.500" cy="18" r="2" fill="#1b1b22"/><circle cx="24.500" cy="18" r="2" fill="#1b1b22"/><path d="M16.500 22h7L20 27Z" fill="#f2a03c"/><path d="M8 31c8 4 16 4 24 0v6c-8 4-16 4-24 0Z" fill="${limpo(cor)}"/></svg>`;
 
 // A plaquinha de quem está sentado: a foto (ou o pinguim), o nome e o que mais o jogo quiser mostrar.
@@ -195,7 +198,7 @@ const PINGUIM = (cor) => `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M
 export function lugar({ i, p, onde, eu = false, vez = false, classe = '', leque = 0, costas = verso, conta = '', extra = '', foto = '', vago = 'Sentar' }) {
   const [x, y, ang] = onde;
   const estilo = `--x:${x}%;--y:${y}%;--ang:${ang}deg;--c:${limpo(p?.cor || 'var(--panel-3)')}`;
-  const lado = x < 12 ? 'esq' : x > 88 ? 'dir' : y > 90 ? 'baixo' : 'cima';
+  const lado = ladoDaMesa(onde);
   if (!p) return `<button type="button" class="mc-lugar livre ${classe}" data-i="${i}" data-lado="${lado}" data-senta="${i}" style="${estilo}"><span class="mc-placa"><i class="mc-foto">+</i><span>${vago}</span></span></button>`;
   const n = Math.min(leque, 9);
   const cartas = n ? `<span class="mc-leque" style="--n:${n}" aria-hidden="true">${[...Array(n)].map((_, k) => `<span style="--k:${k - (n - 1) / 2}">${costas()}</span>`).join('')}</span>` : '';

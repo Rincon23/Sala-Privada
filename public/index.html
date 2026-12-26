@@ -150,7 +150,7 @@
             <button class="icon-btn" id="btn-perto" type="button" hidden></button>
           </div>
           <section class="jogo" id="jogo" role="dialog" aria-labelledby="jogo-nome" tabindex="-1" hidden>
-            <header class="jogo-topo"><span class="jogo-icone"></span><strong id="jogo-nome"></strong><span class="jogo-sub"></span><button class="icon-btn sm jogo-x" type="button" aria-label="Fechar o jogo" title="Fechar o jogo (Esc)" data-icon="x"></button></header>
+            <header class="jogo-topo"><span class="jogo-icone"></span><strong id="jogo-nome"></strong><span class="jogo-sub"></span><button class="icon-btn sm jogo-regras" type="button" aria-haspopup="dialog" aria-label="Como se joga" title="Como se joga" data-icon="ajuda"></button><button class="icon-btn sm jogo-x" type="button" aria-label="Fechar o jogo" title="Fechar o jogo (Esc)" data-icon="x"></button></header>
             <div class="jogo-corpo"></div>
           </section>
         </div>
@@ -436,6 +436,16 @@
           <button class="btn" type="submit" id="sound-save">Adicionar à mesa</button>
         </div>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="jogo-ajuda" aria-labelledby="jogo-ajuda-nome">
+    <form method="dialog" class="dialog">
+      <div class="dialog-head">
+        <h2 id="jogo-ajuda-nome"></h2>
+        <button class="icon-btn" value="close" aria-label="Fechar" data-icon="x"></button>
+      </div>
+      <div class="dialog-body aj" tabindex="0"></div>
     </form>
   </dialog>
 

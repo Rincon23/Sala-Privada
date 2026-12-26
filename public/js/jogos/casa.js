@@ -1,6 +1,7 @@
 // Liga cada cômodo aos jogos dele: a peça que fica à vista na casa (o quadro, o cavalete, o tabuleiro…)
 // e o painel que abre a partir dela para jogar de verdade.
 import { icon } from '../icons.js';
+import { ajudaDe } from './ajuda.js';
 import { Cobrinha, GuerraDeTinta, Rastro } from './arenas.js';
 import { Batucada } from './batucada.js';
 import { limpo, semPressa } from './comum.js';
@@ -23,9 +24,9 @@ import { XTudo } from './xtudo.js';
 const CLASSES = { quatro: QuatroEmLinha, stop: Stop, letras: CincoLetras, rabisco: Rabisco, xtudo: XTudo, invasores: Invasores, batucada: Batucada, gol: Golzinho, uno: Uno, ludo: Ludo, xadrez: Xadrez, damas: Damas, tinta: GuerraDeTinta, cobrinha: Cobrinha, rastro: Rastro, golfe: Minigolfe, truco: Truco, mentiroso: Mentiroso, sinuca: Sinuca };
 
 export class Jogos {
-  // app: { send, eu, gente, agora, audio, aviso, festejar, volume, aoMudar }
-  constructor({ pecas, painel, botoes, app }) {
-    this.el = { pecas, painel, botoes };
+  // app: { send, eu, gente, agora, audio, aviso, festejar, volume, camera, ligarCamera, aoMudar }
+  constructor({ pecas, painel, ajuda, botoes, app }) {
+    this.el = { pecas, painel, ajuda, botoes };
     this.app = app;
     this.comodo = null;
     this.mesas = []; // os jogos do cômodo: { id, jogo, peca, etiqueta, botao }
@@ -38,15 +39,19 @@ export class Jogos {
       }),
     );
     painel.querySelector('.jogo-x').addEventListener('click', () => this.fechar());
+    painel.querySelector('.jogo-regras').addEventListener('click', () => this.ajudar());
+    ajuda.addEventListener('click', (e) => e.target === ajuda && ajuda.close()); // tocar fora fecha
     painel.addEventListener('click', (e) => e.stopPropagation());
     const tecla = (e, desceu) => {
-      if (!this.aberto || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+      // Com um diálogo aberto as teclas são dele. Soltar ainda chega ao jogo, senão a tecla fica presa.
+      const dialogo = document.querySelector('dialog[open]');
+      if (!this.aberto || e.ctrlKey || e.metaKey || e.altKey || (dialogo && desceu)) return;
       if (desceu && e.key === 'Escape') return this.fechar();
       const alvo = e.target.closest?.('input:not([type="range"]), textarea, select, [contenteditable]');
       if (alvo && desceu) return;
       // Espaço e Enter num botão do painel continuam sendo do botão.
       if (desceu && (e.key === ' ' || e.key === 'Enter') && e.target.closest?.('.jogo button') && !e.target.closest('.cl-teclado')) return;
-      if (this.atual.jogo.tecla?.(e, desceu)) e.preventDefault();
+      if (this.atual.jogo.tecla?.(e, desceu) && !dialogo) e.preventDefault();
     };
     window.addEventListener('keydown', (e) => tecla(e, true));
     window.addEventListener('keyup', (e) => tecla(e, false));
@@ -101,6 +106,8 @@ export class Jogos {
       agora: app.agora,
       som: app.audio,
       volume: app.volume,
+      camera: app.camera,
+      ligarCamera: app.ligarCamera,
       festejar: (que) => app.festejar(que, id),
       aberto: () => vale() && this.aberto && this.atual === mesa,
       fechar: () => this.fechar(),
@@ -136,6 +143,21 @@ export class Jogos {
   // Chegou ou saiu alguém: alguns jogos mudam com a quantidade de gente.
   gente() {
     for (const m of this.mesas) m.jogo.gente?.();
+  }
+
+  // Ligou, desligou ou chegou uma câmera, ou o painel abriu ou fechou.
+  cameras() {
+    for (const { jogo } of this.mesas) jogo.cameras?.();
+  }
+
+  // As regras do jogo que está aberto. A partida continua por trás.
+  ajudar() {
+    const { ajuda } = this.el;
+    ajuda.querySelector('h2').textContent = JOGOS[this.atual.id];
+    const corpo = ajuda.querySelector('.dialog-body');
+    corpo.innerHTML = ajudaDe(this.atual.id);
+    ajuda.showModal();
+    corpo.scrollTop = 0;
   }
 
   receber(msg) {
@@ -177,6 +199,7 @@ export class Jogos {
 
   fechar(logo = false) {
     if (!this.aberto || (this.fechando && !logo)) return;
+    if (this.el.ajuda.open) this.el.ajuda.close();
     if (!this.fechando) this.atual.jogo.aoFechar?.();
     this.fechando = true;
     const some = () => {

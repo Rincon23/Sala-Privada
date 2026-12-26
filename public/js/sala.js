@@ -468,6 +468,12 @@ export class Sala {
     if (b.ic !== ic) b.icones.innerHTML = b.ic = ic;
   }
 
+  // A câmera de alguém para mostrar em outro lugar: { stream, espelho, recorte }, com o rosto no meio como na bolinha.
+  camera(pid) {
+    const cam = this.ctx.camera(pid);
+    return cam && { ...cam, recorte: this.gente.get(pid)?.video.style };
+  }
+
   despedir(b) {
     b.saindo = true;
     b.el.classList.add('saindo');
