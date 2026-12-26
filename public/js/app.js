@@ -2694,9 +2694,60 @@ function closeSalaHint() {
   store.set('dicaSala', true);
 }
 
+// ---------- a casa grande ----------
+// Na tela cheia do computador, ou com o celular deitado, a casa ocupa a altura toda: o mapa dos cômodos e os
+// controles viram colunas nos lados, onde não tem nada, e o painel fica fechado até alguém pedir.
+
+const DEITADA = matchMedia('(max-height: 480px) and (min-width: 560px)');
+const EM_PE = matchMedia('(max-width: 820px) and (orientation: portrait)');
+const NO_DEDO = matchMedia('(pointer: coarse)');
+const emTelaCheia = () => document.fullscreenElement === document.documentElement;
+const casaGrande = () => $('#room').classList.contains('grande');
+
+function arrumarCasa(on) {
+  const grande = on && !EM_PE.matches && (emTelaCheia() || DEITADA.matches);
+  if (grande !== casaGrande()) {
+    $('#room').classList.toggle('grande', grande);
+    $('#room').classList.toggle('side-hidden', grande || store.get('sideHidden', false));
+    $('#room').classList.remove('channels-open');
+    sala?.medir();
+  }
+  const cheia = emTelaCheia();
+  const virar = EM_PE.matches && NO_DEDO.matches && !cheia;
+  $('#btn-virar').hidden = !virar;
+  $('#btn-virar').innerHTML = `${icon('virar')}Virar a tela`;
+  const b = $('#btn-cheia');
+  b.hidden = !on || virar || !document.fullscreenEnabled;
+  b.innerHTML = `${icon(cheia ? 'minimize' : 'maximize')}<span class="hide-sm">${cheia ? 'Sair da tela cheia' : 'Tela cheia'}</span>`;
+  b.title = cheia ? 'Sair da tela cheia (Esc)' : 'Tela cheia: a casa fica maior';
+  b.setAttribute('aria-label', cheia ? 'Sair da tela cheia' : 'Tela cheia');
+}
+
+async function alternarTelaCheia() {
+  if (emTelaCheia()) return document.exitFullscreen().catch(() => {});
+  const vire = () => toast('Vire o celular de lado: a casa ocupa a tela toda.');
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+  } catch {
+    // O iPhone só abre vídeo em tela cheia; deitado, a casa já cresce sozinha.
+    return NO_DEDO.matches ? vire() : toast('O navegador não deixou abrir a tela cheia.');
+  }
+  if (!NO_DEDO.matches) return;
+  // No celular, deita a tela mesmo com o giro automático desligado. Onde não dá, a pessoa vira o aparelho.
+  const travou = await screen.orientation?.lock?.('landscape').then(() => true, () => false);
+  if (!travou && EM_PE.matches) vire();
+}
+
+// Saiu da casa (foi para um canal, por exemplo): a tela cheia era dela. Espera um pouco porque, quando a
+// conexão cai e volta, a casa some só por um instante.
+function largarTelaCheia() {
+  setTimeout(() => !naSala() && emTelaCheia() && document.exitFullscreen().catch(() => {}), 900);
+}
+
 function renderCena() {
   const on = naSala();
   $('#room').classList.toggle('em-sala', on);
+  arrumarCasa(on);
   $('#sala').hidden = !on;
   $('#btn-emotes').hidden = !on;
   if (!on) toggleEmotes(false);
@@ -2720,6 +2771,7 @@ function renderCena() {
   if (on !== wasOn) {
     applyVolumes();
     renderVideoPlace();
+    if (!on) largarTelaCheia();
   }
   if (on) {
     sala.sincronizar();
@@ -2774,10 +2826,11 @@ function renderMapa() {
   const mapa = $('#casa-mapa');
   repintar(mapa, html, 'comodo');
   // Onde o mapa não cabe inteiro, o cômodo atual fica à vista.
-  if (mapa.dataset.em !== state.comodo) {
-    mapa.dataset.em = state.comodo || '';
+  const em = `${state.comodo || ''}${casaGrande() ? ' em coluna' : ''}`;
+  if (mapa.dataset.em !== em) {
+    mapa.dataset.em = em;
     const b = $('[aria-current="true"]', mapa);
-    if (b) mapa.scrollLeft = b.offsetLeft - (mapa.clientWidth - b.offsetWidth) / 2;
+    if (b) mapa.scrollTo(b.offsetLeft - (mapa.clientWidth - b.offsetWidth) / 2, b.offsetTop - (mapa.clientHeight - b.offsetHeight) / 2);
   }
   $$('.sala-porta').forEach((el, i) => {
     const c = COMODOS[indiceDe(state.comodo) + (i ? 1 : -1)];
@@ -2888,6 +2941,11 @@ function bindSala() {
   $$('.sala-porta').forEach((el, i) => el.addEventListener('click', () => sala?.sairPelaPorta(i ? 1 : -1)));
   $('#btn-chamar').addEventListener('click', chamarTodos);
   $('#btn-perto').addEventListener('click', mudarPerto);
+  $('#btn-cheia').addEventListener('click', alternarTelaCheia);
+  $('#btn-virar').addEventListener('click', alternarTelaCheia);
+  const mudouTela = () => state.inRoom && renderCena();
+  document.addEventListener('fullscreenchange', mudouTela);
+  for (const tela of [DEITADA, EM_PE]) tela.addEventListener('change', mudouTela);
   $('#sala-dica-x').addEventListener('click', closeSalaHint);
   $('#btn-distancia').addEventListener('click', () => {
     settings.distancia = !settings.distancia;
@@ -2908,7 +2966,7 @@ function bindSala() {
   });
   const openVideoTab = () => {
     $('#room').classList.remove('side-hidden');
-    store.set('sideHidden', false);
+    if (!casaGrande()) store.set('sideHidden', false);
     setTab('music');
     $('#music-url').focus();
   };
@@ -3118,7 +3176,7 @@ function tileAction(key, act, tile) {
 }
 
 function toggleFullscreen(tile) {
-  if (document.fullscreenElement) return document.exitFullscreen().catch(() => {});
+  if (document.fullscreenElement === tile.el) return document.exitFullscreen().catch(() => {});
   if (tile.el.requestFullscreen) tile.el.requestFullscreen().catch(() => {});
   else tile.video.webkitEnterFullscreen?.();
 }
@@ -5803,7 +5861,7 @@ function bindRoomUi() {
   $('#btn-settings').addEventListener('click', openSettings);
   $('#btn-side').addEventListener('click', () => {
     const hidden = $('#room').classList.toggle('side-hidden');
-    store.set('sideHidden', hidden);
+    if (!casaGrande()) store.set('sideHidden', hidden); // na casa grande ele sempre começa fechado
     if (!hidden && state.tab === 'chat') {
       state.unread = 0;
       renderBadge();

@@ -15,6 +15,9 @@
 @property --danger { syntax: "<color>"; inherits: true; initial-value: #ff7466; }
 @property --ok { syntax: "<color>"; inherits: true; initial-value: #6edc9c; }
 @property --luz { syntax: "<color>"; inherits: true; initial-value: #ffb84a; }
+/* O que as colunas da casa grande cobrem de cada lado. Registradas para o app ler já em pixels. */
+@property --esq { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --dir { syntax: "<length>"; inherits: true; initial-value: 0px; }
 
 :root {
   color-scheme: dark;
@@ -514,6 +517,8 @@ body.stage-dragging .focus { min-height: 120px; }
 .stage { grid-area: center; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 4px 14px 8px; position: relative; }
 .em-sala .stage { grid-row: top-start / dock-end; grid-column: center; padding: 0; }
 .em-sala .grid, .em-sala .focus { display: none; }
+/* No Android, cada toque pintava de azul tudo o que é clicável; e a casa inteira é. */
+.em-sala { -webkit-tap-highlight-color: transparent; }
 
 .sala { --topo: 62px; --dock: 88px; --base: 134px; position: absolute; inset: 0; overflow: hidden; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .sala canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -654,6 +659,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 5px
 
 .sala-botoes { position: absolute; z-index: 7; left: 16px; top: calc(var(--barra) + 2px); display: flex; gap: 8px; }
 .sala-jogar { display: contents; }
+#btn-virar { position: absolute; z-index: 7; right: 10px; top: calc(var(--barra) + 2px); height: 36px; border-radius: 999px; padding: 0 14px 0 11px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+#btn-virar .i { width: 18px; height: 18px; }
+.jogando #btn-virar, .passando #btn-virar { opacity: 0; pointer-events: none; }
 .sala-botoes .btn-jogar { display: none; }
 .coberta-0 .sala-botoes .btn-jogar:nth-child(1), .coberta-1 .sala-botoes .btn-jogar:nth-child(2), .coberta-2 .sala-botoes .btn-jogar:nth-child(3), .de-perto .sala-botoes .btn-jogar, .tela-aberta:not([data-comodo="cinema"]) .sala-botoes .btn-jogar { display: flex; }
 .btn-jogar small { display: none; }
@@ -774,7 +782,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 5px
 .cl {
   --cor-c: #3e9d62; --cor-q: #d79f22; --cor-n: color-mix(in srgb, var(--panel-2) 35%, transparent); --cor-livre: var(--panel-3);
   --fila: 1; --pilha: 1; --vao: 5px; --tecla: 42px; --larg: 100cqw; --alto: calc(var(--livre) - var(--tecla) * 3 - 102px);
-  --lado-casa: clamp(19px, min(calc((var(--alto) - (var(--pilha) - 1) * 12px) / var(--linhas) / var(--pilha) - var(--vao)), calc((var(--larg) - (var(--fila) - 1) * 18px) / var(--fila) / 5 - var(--vao))), 54px);
+  --lado-casa: clamp(19px, min(calc((var(--alto) - (var(--pilha) - 1) * 12px) / var(--linhas) / var(--pilha) - var(--vao)), calc((var(--larg) - (var(--fila) - 1) * 18px) / var(--fila) / 5 - var(--vao))), var(--maior, 54px));
   display: grid; justify-items: center; gap: 11px; container-type: inline-size;
 }
 .cl[data-n="2"] { --fila: 2; --vao: 4px; } .cl[data-n="4"] { --fila: 4; --vao: 3px; }
@@ -1233,9 +1241,20 @@ button.sn-cad { cursor: pointer; } button.sn-cad:hover { background: var(--panel
 }
 /* Celular deitado: a mesa de um lado e o resto do outro. */
 @media (max-height: 480px) and (min-width: 560px) {
-  .mc { --w: 58px; --livre: calc(100vh - 74px); grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 4px 14px; align-content: start; }
-  .mc-mesa { --alt: calc(var(--livre) - 50px); grid-column: 1; grid-row: 1 / 9; }
+  .mc { --w: 58px; --livre: calc(100vh - 74px); --alt: min(calc(var(--livre) - 42px), 258px); min-height: calc(var(--alt) + 36px); grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 4px 14px; align-content: start; }
+  .mc-mesa { --alt: inherit; position: absolute; grid-area: 1 / 1 / auto / 2; } /* fora da conta das linhas: senão a altura dela espalha o resto */
   .mc > :not(.mc-mesa):not(.mc-voa) { grid-column: 2; }
+  /* deitado, o celular passa dos 820 de largura, mas a mesa é a pequena do mesmo jeito */
+  .mc-placa { height: 32px; max-width: 112px; gap: 5px; padding: 0 9px 0 3px; font-size: 12.5px; }
+  .mc-placa b { min-width: 20px; padding: 1px 5px; font-size: 12px; }
+  .mc-foto { width: 26px; height: 26px; font-size: 13px; }
+  .mc-leque { --w: 28px; } .mc-lugar[data-lado="esq"] .mc-leque, .mc-lugar[data-lado="dir"] .mc-leque { --longe: 34px; }
+  .un-centro { --w: 58px; gap: 22px; }
+  .un .mc-lugar[data-lado="esq"] .mc-leque, .un .mc-lugar[data-lado="dir"] .mc-leque { --longe: 20px; }
+  .un-acum { left: calc(50% + var(--w) + 24px); font-size: 17px; padding: 3px 9px; }
+  .tr-time { padding: 6px 12px; } .tr-time b { grid-row: 1; font-size: 26px; } .tr-tentos { display: none; }
+  .tr-centro { --w: 50px; } .tr-vira { --w: 42px; left: 75%; top: 77%; }
+  .mt-pede { --w: 50px; } .mt-monte { --w: 48px; } .mt-tambor { width: 32px; height: 32px; }
   .mc-mao { padding: 16px 0 6px; --passo: clamp(20px, calc((44cqw - var(--w) - 8px) / max(1, var(--n) - 1)), calc(var(--w) * 0.78)); }
   .tr .mc-mao, .mt .mc-mao { --passo: min(var(--w) * 1.06, (44cqw - var(--w) - 8px) / max(1, var(--n) - 1)); }
   .mt .mc-mao { padding: 26px 0 6px; } .mt .mc-mao button.marcada .ct { translate: 0 -18px; }
@@ -2263,8 +2282,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   .tb > [data-quem="ele"] { grid-row: 1; } .tb > .tb-recado { grid-row: 2; } .tb > .ms-botoes { grid-row: 3; } .tb > [data-quem="eu"] { grid-row: 4; }
   .tb-quem { min-height: 0; padding: 8px 12px; }
   .ms-botoes .btn { height: 36px; padding: 0 12px; font-size: 13.5px; }
-  .ar, .gf { grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; align-content: start; }
-  .ar-tela { grid-column: 1; grid-row: 1 / 8; width: calc((100vh - 76px) * var(--r)); max-width: 540px; }
+  .ar, .gf { grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; align-content: start; }
+  .ar-tela { grid-column: 1; grid-row: 1 / 6; align-self: start; width: calc((100vh - 76px) * var(--r)); max-width: 540px; }
   .ar > :not(.ar-tela), .gf > :not(.ar-tela) { grid-column: 2; }
   .ar-barra, .gf-topo { width: 100%; }
   .gf-topo { flex-wrap: wrap; gap: 2px 10px; }
@@ -2281,14 +2300,15 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   .cl-modos button { height: 30px; padding: 0 10px; font-size: 13.5px; }
   .cl-recado:has(i) { font-size: 12.5px; line-height: 1.7; }
   .cl[data-n="4"] .cl-teclado button[data-c="varias"] { background: linear-gradient(90deg, var(--q0) 25%, var(--q1) 25% 50%, var(--q2) 50% 75%, var(--q3) 75%); }
-  .sn { grid-template-columns: auto minmax(0, 1fr); gap: 7px 14px; align-content: start; }
-  .sn > .sn-meio { grid-column: 1; grid-row: 1 / 6; width: auto; } .sn > :not(.sn-meio) { grid-column: 2; }
-  .sn-tela { width: min(calc((100vh - 102px) * 1.7887), 62vw); }
+  .sn { --mesa: min(calc((100vh - 78px) * 1.7887), 62vw); position: relative; min-height: calc(var(--mesa) / 1.7887); grid-template-columns: calc(var(--mesa) + 58px) minmax(0, 1fr); gap: 7px 14px; align-content: start; }
+  .sn > .sn-meio { position: absolute; grid-area: 1 / 1 / auto / 2; } .sn > :not(.sn-meio) { grid-column: 2; }
+  .sn-tela { align-self: flex-start; width: var(--mesa); }
   .sn-placar { grid-template-columns: 1fr; gap: 6px; } .sn-placar > div > div { flex-wrap: wrap; } .sn-placar [data-t="1"] strong, .sn-placar [data-t="1"] > div { justify-content: flex-start; }
   .sn-recado { grid-row: 1; font-size: 13.5px; } .sn-placar small { font-size: 12px; } .sn-b { width: 17px; height: 17px; font-size: 8px; }
   .sn[data-fase="jogando"] .ar-dica { display: none; }
   .cl-quem { display: none; }
-  .q4-painel > .q4-tab { grid-column: 1; grid-row: 1 / 4; width: calc((100vh - 76px) * var(--cols) / var(--lins)); min-width: 0; }
+  .q4-painel > :not(.q4-tab) { grid-column: 2; }
+  .q4-painel > .q4-tab { grid-column: 1; grid-row: 1 / 5; width: calc((100vh - 76px) * var(--cols) / var(--lins)); min-width: 0; }
   .q4-gente { grid-template-columns: 1fr 1fr; }
   .q4-lado { min-height: 62px; }
   .rb-topicos { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
@@ -2336,6 +2356,135 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   .controls { margin-bottom: 6px; }
 }
 
+/* ---------- a casa grande ---------- */
+/* Tela cheia no computador ou celular deitado (quem liga é o app.js): a casa ocupa a altura toda, e as barras
+   viram colunas nos lados, onde não tem nada. O painel e os canais abrem por cima quando alguém pede. */
+
+.room.grande {
+  --barra: 56px; --ctl: 50px; --side-w: min(348px, 34vw);
+  --esq: calc(88px + env(safe-area-inset-left, 0px)); --dir: calc(80px + env(safe-area-inset-right, 0px));
+  grid-template: "top side" auto "center side" minmax(0, 1fr) "dock side" auto / minmax(0, 1fr) var(--side-w);
+}
+.room.grande.side-hidden { grid-template: "top" auto "center" minmax(0, 1fr) "dock" auto / minmax(0, 1fr); }
+.room.grande .stage { grid-row: top-start / dock-end; }
+.room.grande .side { border-radius: 0; padding-right: env(safe-area-inset-right, 0px); }
+.room.grande:not(.side-hidden) { --dir: 80px; }
+.room.grande .sala { --topo: 8px; --base: 8px; --dock: 8px; }
+
+.grande .topbar { padding: 6px calc(var(--dir) + 2px) 6px calc(var(--esq) + 4px); padding-top: max(6px, env(safe-area-inset-top)); gap: 8px; pointer-events: none; }
+.grande .topbar button { pointer-events: auto; }
+.grande #btn-channels { display: grid; margin: 0; }
+.grande .view-head #text-icon, .grande #btn-cheia span { display: none; }
+.grande .topbar .icon-btn, .grande #btn-cheia { background: color-mix(in srgb, var(--panel) 84%, transparent); }
+.grande .topbar .icon-btn:hover, .grande #btn-cheia:hover { background: var(--panel-3); }
+.grande #btn-cheia { width: 40px; height: 40px; padding: 0; color: var(--accent); }
+.grande #btn-cheia .i { width: 20px; height: 20px; }
+.grande .topbar-actions { gap: 4px; }
+.grande .clima-menu { right: var(--dir); max-height: calc(100dvh - var(--barra) - 8px); overflow-y: auto; }
+.grande .sala-botoes { left: calc(var(--esq) + 4px); }
+.em-sala.grande .livebar, .em-sala.grande .stage-aviso { left: var(--esq); right: var(--dir); }
+
+.grande .channels {
+  position: fixed; z-index: 36; top: 0; bottom: 0; left: 0; width: min(340px, 90vw); padding-left: env(safe-area-inset-left, 0px);
+  box-shadow: var(--shadow); transform: translateX(-105%); visibility: hidden; transition: transform 0.22s ease, visibility 0.22s;
+}
+.room.grande.channels-open .channels { transform: none; visibility: visible; }
+.room.grande.channels-open .channels-backdrop { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.5); }
+
+/* o mapa dos cômodos, em pé na esquerda */
+.grande .casa-barra { top: 0; bottom: 0; right: auto; width: var(--esq); flex-direction: column; gap: 6px; padding: 8px 6px 8px calc(8px + env(safe-area-inset-left, 0px)); container-type: normal; }
+.grande .casa-mapa { flex-direction: column; width: 100%; min-height: 0; overflow: hidden auto; }
+.grande .casa-mapa button, .grande .casa-mapa button:not([aria-current="true"]) { flex-direction: column; justify-content: center; gap: 3px; width: 100%; height: 52px; padding: 0 2px; font-size: 12px; line-height: 1; }
+.grande .casa-mapa button .i { width: 20px; height: 20px; }
+.grande .casa-mapa button:not([aria-current="true"]) span { display: inline; }
+.grande .casa-mapa em { position: absolute; right: 6px; top: 6px; font-size: 11px; }
+
+/* os controles, em pé na direita */
+.grande .controls { grid-row: top-start / dock-end; grid-column: center; align-self: center; justify-self: end; flex-direction: column; margin: 0 calc(8px + var(--dir) - 80px) 0 0; }
+.grande .ctl { width: var(--ctl); height: var(--ctl); }
+.grande .ctl.leave { width: var(--ctl); height: calc(var(--ctl) + 10px); margin: 2px 0 0; }
+.grande .emotes, .grande .soundpad { grid-row: top-start / dock-end; grid-column: center; left: auto; right: var(--dir); bottom: 14px; transform: none; animation-name: rise; }
+.grande .soundpad { width: min(600px, calc(100% - var(--esq) - var(--dir) - 12px)); max-height: min(460px, calc(100% - 28px)); }
+.grande .sala-dica { width: max-content; max-width: calc(100% - var(--esq) - var(--dir) - 20px); }
+body:has(.em-sala.grande.room) .toasts { bottom: 14px; max-width: calc(100% - 180px); }
+/* onde o painel do jogo chega até os botões de cima, eles saem da frente (o jogo tem o X dele) */
+@media (max-width: 1599px) { .grande:has(.jogo:not([hidden])) .topbar { visibility: hidden; } }
+
+/* no monitor, os nomes e os jogos crescem junto com a casa */
+@media (min-width: 821px) and (min-height: 481px) {
+  .grande .peca-etiqueta { height: 34px; padding: 0 14px 0 11px; font-size: 15px; }
+  .grande .peca-etiqueta small, .grande .peca-etiqueta em { font-size: 14px; }
+  .grande .sala-porta { height: 38px; font-size: 15px; }
+  .grande .b-nome { font-size: 15px; padding: 3px 11px 4px; max-width: 190px; }
+  .grande .b-balao { max-width: 300px; font-size: 16.5px; padding: 9px 14px; }
+  .grande .sala-botoes { flex-direction: column; align-items: flex-start; }
+
+  .grande .jogo { inset: 10px var(--dir) 10px var(--esq); max-height: calc(100% - 20px); --livre: calc(100vh - 126px); }
+  .grande .jogo[data-jogo] { width: min(var(--cabe, 800px), calc(100% - var(--esq) - var(--dir))); }
+  .grande .jogo[data-jogo="gol"] { --cabe: 500px; }
+  .grande .jogo[data-jogo="stop"] { --cabe: 980px; }
+  .grande .jogo[data-jogo="batucada"] { --cabe: min(1100px, calc((100vh - 330px) * 2 + 130px)); }
+  .grande .jogo:is([data-jogo="xadrez"], [data-jogo="damas"], [data-jogo="ludo"]) { --cabe: min(1180px, calc(100vh + 170px)); }
+  .grande .tb-mesa { width: min(var(--livre) - 14px, 860px, 100cqw - 258px); }
+  .grande .lu-mesa { width: min(var(--livre), 860px, 100cqw - 250px); }
+  /* os de tela desenhada param no tamanho em que o desenho ainda é nítido */
+  .grande .jogo:is([data-jogo="cobrinha"], [data-jogo="tinta"], [data-jogo="rastro"], [data-jogo="golfe"]) { --cabe: 1190px; }
+  .grande .jogo[data-jogo="sinuca"] { --cabe: 1400px; }
+  .grande .jogo[data-jogo="invasores"] { --cabe: calc(min(792px, 100vh - 160px) * 0.8334 + 250px); }
+  .grande .iv-tela canvas { height: min(792px, calc(100vh - 160px)); }
+  .grande .jogo[data-jogo="quatro"] { --cabe: 780px; }
+  .grande .q4-painel > .q4-tab { width: min(100%, calc((100vh - 286px) * var(--cols) / var(--lins)), 740px); }
+  .grande .jogo[data-jogo="rabisco"] { --cabe: 1360px; }
+  .grande .rb-folha { width: min(100%, calc((100vh - 236px) * 4 / 3)); }
+  .grande .solta .rb-folha { width: min(100%, calc((100vh - 280px) * 4 / 3)); }
+  .grande .jogo[data-jogo="xtudo"] { --cabe: 1080px; }
+  .grande .xt-prato { height: clamp(90px, calc(100vh - 480px), 220px); }
+  .grande .jogo[data-jogo="letras"] { --cabe: 600px; }
+  .grande .jogo:has(.cl[data-n="2"]) { --cabe: 960px; }
+  .grande .jogo:has(.cl[data-n="4"]) { --cabe: 1280px; }
+  .grande .cl { --maior: 76px; --tecla: clamp(34px, calc((100vh - 460px) / 9), 56px); --alto: calc(var(--livre) - var(--tecla) * 3 - 106px); }
+  .grande .jogo:is([data-jogo="uno"], [data-jogo="truco"], [data-jogo="mentiroso"]) { --cabe: 1080px; }
+  .grande .mc { --livre: calc(100vh - 114px); }
+}
+@media (min-width: 821px) and (min-height: 860px) {
+  .grande .mc { --w: 112px; --resto: 350px; } .grande .tr { --resto: 410px; } .grande .mt { --resto: 370px; }
+  .grande .mc-mesa { --alt: clamp(216px, calc(var(--livre) - var(--resto)), 520px); }
+}
+
+/* no celular deitado, tudo o que cabe em 360 pixels de altura */
+@media (max-height: 480px) {
+  .room.grande { --barra: 48px; --ctl: clamp(32px, calc((100dvh - 36px) / 7 - 1px), 44px); --esq: calc(54px + env(safe-area-inset-left, 0px)); --dir: calc(60px + env(safe-area-inset-right, 0px)); }
+  .room.grande:not(.side-hidden) { --dir: 60px; }
+  .room.grande .sala { --topo: 4px; --base: 4px; --dock: 4px; }
+  .grande .topbar .icon-btn, .grande #btn-cheia { width: 36px; height: 36px; }
+  .grande .view-head h2 { font-size: 15px; }
+  .grande .casa-barra { padding: 4px 4px 4px calc(6px + env(safe-area-inset-left, 0px)); }
+  .grande .casa-mapa { gap: 1px; }
+  .grande .casa-mapa button, .grande .casa-mapa button:not([aria-current="true"]) { height: clamp(33px, calc((100dvh - 14px) / 9 - 1px), 42px); }
+  .grande .casa-mapa button span, .grande .casa-mapa button:not([aria-current="true"]) span { display: none; }
+  .grande .casa-mapa em { right: 2px; top: 2px; }
+  /* a campainha não cabe na coluna: fica ao lado, no canto vazio */
+  .grande .casa-barra .icon-btn { position: absolute; left: calc(100% + 4px); bottom: 8px; width: 38px; height: 38px; }
+  .grande .casa-barra #btn-perto { bottom: 52px; }
+  .grande .controls { padding: 5px; gap: 1px; margin-right: calc(6px + var(--dir) - 60px); }
+  .grande .ctl.leave { height: var(--ctl); margin-top: 1px; }
+  .grande .peca-etiqueta { height: 28px; font-size: 12.5px; }
+  .grande .emotes, .grande .soundpad { bottom: 8px; }
+  .grande .soundpad { max-height: calc(100% - 16px); }
+  .grande .sala-dica { left: calc(var(--esq) + 50px); right: calc(var(--dir) + 6px); width: auto; max-width: none; transform: none; }
+  /* os climas numa fila só: rolando por cima do 3D, o Chrome apaga um pedaço da casa em volta do menu */
+  .grande .clima-menu { width: min(560px, calc(100% - var(--esq) - var(--dir) - 8px)); padding: 10px 12px; }
+  .grande .clima-grade { grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 4px 6px; margin-bottom: 2px; }
+  .grande .clima-head { margin-bottom: 6px; }
+  .grande .clima-op .clima-amostra { height: 38px; } .grande .clima-op[data-clima=""] .clima-amostra { height: 34px; } .grande .clima-cores { display: none; }
+  .grande .clima-menu .toggle-row { padding-top: 4px; }
+  .grande:not(.side-hidden) .clima-grade { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  .grande:not(.side-hidden) .clima-op:not([data-clima=""]) { padding: 3px; } .grande:not(.side-hidden) .clima-op:not([data-clima=""]) small { display: none; }
+  .grande:not(.side-hidden) .clima-op strong { font-size: 12px; line-height: 1.2; }
+  .grande .clima-op strong { font-size: 13px; padding: 5px 3px 0; }
+  .grande .clima-op small { padding: 0 3px; }
+}
+
 /* No dedo, a área que responde é maior que o desenho. */
 @media (pointer: coarse) {
   .jogo-x, .peca-etiqueta, .bt-ritmos .chip-btn { position: relative; }
@@ -2343,7 +2492,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   .jogo-x::after, .peca-etiqueta::after, .bt-ritmos .chip-btn::after { content: ""; position: absolute; inset: -8px; }
   .bt-ritmos .chip-btn::after { inset: -5px -2px; }
   .lu-peca.pode::before { content: ""; position: absolute; inset: -35%; border-radius: 50%; }
-  .ar-pad { margin-bottom: 20px; }
+  .ar-pad { margin-bottom: min(20px, 2.4vh); }
   button.st-resp { min-height: 40px; align-items: center; }
 }
 

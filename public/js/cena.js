@@ -17,6 +17,17 @@ export const VAO = 2 * SALA.x + 0.42; // de um cômodo ao do lado, com a parede
 const MAX_LUZES = 18;
 const MAX_PESSOAS = 16;
 
+// Quantos pixels a placa desenha para cada pixel da página: a base, que todo mundo tem, e o teto, para onde
+// a sala sobe quando a placa aguenta (ver medirRitmo). Só em tela comum, em que 1 para 1 fica serrilhado; a
+// do celular já é fina. Na tela cheia de um monitor 4K, o limite de pixels segura o peso.
+const PIXELS_BASE = 4.6e6;
+const PIXELS_TETO = 8.3e6;
+export function densidades(w, h, tela = window.devicePixelRatio || 1) {
+  const cabe = (pixels) => Math.sqrt(pixels / Math.max(1, w * h));
+  const base = Math.min(tela, 2, cabe(PIXELS_BASE));
+  return { base, teto: Math.max(base, Math.min(2, tela * 1.5, cabe(PIXELS_TETO))) };
+}
+
 // Quem está em casa: um peão de corpo e cabeça redondos (o rosto é desenhado em cima, na página).
 function pessoa() {
   const m = new Malha();
@@ -71,24 +82,26 @@ export class Projecao {
     this.anda = 0; // a câmera escorregando para o cômodo do lado, em metros
   }
 
-  ajustar(w, h, { topo = 0, base = 0, lado = 10 } = {}) {
+  // As margens são o que as barras cobrem de cada lado; o cômodo fica no meio do que sobra.
+  ajustar(w, h, { topo = 0, base = 0, esq = 10, dir = 10 } = {}) {
     this.w = Math.max(1, w);
     this.h = Math.max(1, h);
     const alto = (SALA.y + 0.1 - CAMERA.y) / (CAMERA.z + SALA.z); // topo da parede do fundo
     const baixo = (-0.35 - CAMERA.y) / (CAMERA.z - SALA.z - 0.2); // frente do piso
     const meia = (SALA.x + 0.25) / (CAMERA.z - SALA.z - 0.2);
     const util = Math.max(80, h - topo - base);
-    const f = Math.min((w - lado * 2) / (2 * meia), util / (alto - baixo));
+    const largo = Math.max(80, w - esq - dir);
+    const f = Math.min(largo / (2 * meia), util / (alto - baixo));
     const cy = topo + (util - f * (alto - baixo)) * 0.5 + f * alto;
     // De perto: a TV na largura da tela, deixando um pedaço embaixo para quem está assistindo.
     const d = CAMERA.z - TV.z;
     // Os botões do canto ficam acima dela, não por cima do vídeo.
     const alem = 44;
-    const f1 = Math.max(f, Math.min(((w - lado * 2) * d) / (TV.x1 - TV.x0 + 0.1), ((util - alem) * 0.86 * d) / (TV.y1 - TV.y0)));
+    const f1 = Math.max(f, Math.min((largo * d) / (TV.x1 - TV.x0 + 0.1), ((util - alem) * 0.86 * d) / (TV.y1 - TV.y0)));
     const cy1 = topo + alem + (f1 * (TV.y1 - CAMERA.y)) / d;
     const k = this.perto;
     this.f = f + (f1 - f) * k;
-    this.cx = w / 2;
+    this.cx = esq + (w - esq - dir) / 2;
     this.cy = cy + (cy1 - cy) * k;
   }
 
@@ -576,7 +589,8 @@ export class Cena {
   constructor(canvas, proj = new Projecao(), comodo = 'sala') {
     this.canvas = canvas;
     this.proj = proj;
-    this.escala = 1; // qualidade: cai sozinha em placas de vídeo fracas
+    this.escala = 1; // qualidade: cai sozinha em placas de vídeo fracas e sobe até this.maximo nas que têm folga
+    this.maximo = 1;
     this.capa = null;
     this.ok = false;
     this.comodos = new Map(); // id -> { vao, n, sdf }: o que já está na placa de vídeo
@@ -706,7 +720,9 @@ export class Cena {
   redimensionar(w, h, margens = {}) {
     this.margens = margens;
     this.proj.ajustar(w, h, margens);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2) * this.escala;
+    const { base, teto } = densidades(w, h);
+    this.maximo = teto / base;
+    const dpr = base * Math.min(this.escala, this.maximo);
     const [cw, ch] = [Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))];
     if (this.canvas.width !== cw || this.canvas.height !== ch) {
       this.canvas.width = cw;

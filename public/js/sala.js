@@ -153,7 +153,12 @@ export class Sala {
     this.luzDe = this.luz;
     this.luzT = 1;
     this.forcaTv = 0;
+    // A qualidade do 3D na janela e na casa grande, cada uma com a sua: uma tem bem mais pixels que a outra.
+    this.modo = 'janela';
+    this.nitidez = { janela: { escala: 1, parou: false }, grande: { escala: 1, parou: false } };
     this.lento = 0;
+    this.folga = 0;
+    this.prova = null;
     this.media = 16;
     this.ligar();
   }
@@ -206,7 +211,7 @@ export class Sala {
       // Sem placa de vídeo (desenho pela CPU): metade da resolução já de saída.
       const info = this.cena.gl.getExtension('WEBGL_debug_renderer_info');
       const nome = info ? this.cena.gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
-      if (/swiftshader|llvmpipe|basic render|software/i.test(nome)) this.cena.escala = 0.5;
+      if (/swiftshader|llvmpipe|basic render|software/i.test(nome)) for (const n of Object.values(this.nitidez)) Object.assign(n, { escala: 0.5, parou: true });
     }
     this.medir();
     // Um quadro com a sala já desenhada, e só então ela aparece.
@@ -309,8 +314,17 @@ export class Sala {
     const { clientWidth: w, clientHeight: h } = this.raiz;
     if (!w || !h) return;
     const est = getComputedStyle(this.raiz);
-    const margens = { topo: parseFloat(est.getPropertyValue('--topo')) || 0, base: parseFloat(est.getPropertyValue('--base')) || 0, lado: w < 600 ? 2 : 14 };
-    this.cena.redimensionar(w, h, margens);
+    const px = (nome) => parseFloat(est.getPropertyValue(nome)) || 0;
+    const lado = w < 600 ? 2 : 14;
+    this.margens = { topo: px('--topo'), base: px('--base'), esq: px('--esq') || lado, dir: px('--dir') || lado };
+    const modo = this.raiz.closest('.grande') ? 'grande' : 'janela';
+    if (modo !== this.modo) {
+      this.modo = modo;
+      this.lento = this.folga = 0;
+      this.prova = null;
+    }
+    this.cena.escala = this.nitidez[modo].escala;
+    this.cena.redimensionar(w, h, this.margens);
     this.porte = Math.max(1, Math.min(1.55, 44 / (2 * CABECA.r * this.proj.tela(0, 0, 0).s)));
     this.encaixar();
     this.sujo = true;
@@ -333,8 +347,9 @@ export class Sala {
       el.hidden = !this.vizinho(lado);
       // Do lado de fora da porta, sem sair da tela.
       const p = this.proj.tela(lado * SALA.x, 1.25, PORTA.z);
-      const [w, max] = [el.offsetWidth, this.raiz.clientWidth - 4];
-      el.style.left = `${i ? Math.min(p.x - 8, max - w) : Math.max(p.x + 8 - w, 4)}px`;
+      const { esq, dir } = this.margens;
+      const [w, max] = [el.offsetWidth, this.raiz.clientWidth - Math.max(4, dir)];
+      el.style.left = `${i ? Math.min(p.x - 8, max - w) : Math.max(p.x + 8 - w, 4, esq)}px`;
       el.style.top = `${p.y}px`;
     });
   }
@@ -956,15 +971,35 @@ export class Sala {
   }
 
   // Placa fraca: se os quadros atrasam por um tempo, a resolução cai (e não volta, para não ficar indo e vindo).
+  // Placa com folga: a resolução sobe um degrau por vez, em prova. Se os quadros atrasarem, desce e fica por ali.
   medirRitmo(ms) {
-    if (ms > 250 || !document.hasFocus() || document.visibilityState !== 'visible') return;
+    if (!this.cena?.ok || ms > 250 || !document.hasFocus() || document.visibilityState !== 'visible') return;
     this.media += (ms - this.media) * 0.08;
-    this.lento = this.media > 42 ? this.lento + 1 : 0;
-    if (this.lento > 60 && this.cena.escala > 0.55) {
-      this.cena.escala *= 0.75;
-      this.lento = 0;
-      this.media = 20;
+    const n = this.nitidez[this.modo];
+    const mudar = (escala) => {
+      n.escala = escala;
+      this.lento = this.folga = 0;
       this.medir();
+    };
+    this.lento = this.media > 42 ? this.lento + 1 : 0;
+    if (this.lento > 60 && n.escala > 0.55) {
+      this.prova = null;
+      n.parou = true;
+      this.media = 20;
+      return mudar(n.escala * 0.75);
+    }
+    if (this.prova) {
+      if (--this.prova.faltam) return;
+      const { de, media } = this.prova;
+      this.prova = null;
+      if (this.media < media * 1.2) return;
+      n.parou = true;
+      return mudar(de);
+    }
+    this.folga = this.media < 28 ? this.folga + 1 : 0;
+    if (this.folga > 90 && !n.parou && n.escala < this.cena.maximo - 0.01) {
+      this.prova = { de: n.escala, media: this.media, faltam: 60 };
+      mudar(Math.min(this.cena.maximo, n.escala * 1.25));
     }
   }
 
