@@ -1889,6 +1889,16 @@ input[type="range"] { accent-color: var(--accent); width: 100%; margin: 0; }
 .yt-pin:hover, .yt-full:hover { background: rgba(0, 0, 0, 0.85); color: #fff; }
 .yt-wrap:hover .yt-pin, .yt-pin:focus-visible, .yt-wrap:hover .yt-full, .yt-full:focus-visible, .yt-wrap.full .yt-full { opacity: 1; }
 @media (hover: none) { .yt-pin, .yt-full { opacity: 1; } }
+/* Na tela do cômodo: afastar a câmera para ver a sala, ou chegar perto de novo. */
+.yt-perto {
+  position: absolute; top: 8px; right: 46px; z-index: 2; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 9px; border: 0; border-radius: 9px;
+  background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 13.5px; font-weight: 650; white-space: nowrap; cursor: pointer; opacity: 0; transition: opacity 0.15s;
+}
+.yt-perto .i { width: 17px; height: 17px; }
+.yt-perto:hover { background: rgba(0, 0, 0, 0.9); }
+.yt-wrap:hover .yt-perto, .yt-perto:focus-visible { opacity: 1; }
+.yt-wrap.full .yt-perto, .tile:fullscreen [data-act="afastar"], .tile:fullscreen [data-act="aproximar"] { display: none; }
+@media (hover: none) { .yt-perto { opacity: 1; } }
 /* O quadro do vídeo no palco é transparente: o player aparece por baixo e o nome e os botões ficam por cima. */
 .tile.video-tile { z-index: 5; background: transparent; }
 .drag-ghost.tile.video-tile { z-index: 1000; }
@@ -2146,7 +2156,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   .so-teclado { display: none; }
   .so-toque { display: inline; }
   .dentro[data-fase="jogando"] .ar-pad { display: grid; }
-  .sala:not(.de-perto) .telao .tile-actions { display: none; }
+  .sala:not(.de-perto) .telao .tile-btn:not([data-act="aproximar"]) { display: none; }
 }
 
 @media (max-width: 1240px) {
@@ -2176,6 +2186,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   .room.channels-open .channels-backdrop { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.5); }
   .view-head #text-icon { display: none; }
   .yt-wrap.on-tv .yt-full { top: 4px; right: 4px; width: 26px; height: 26px; }
+  .yt-perto { top: 4px; right: 36px; width: 26px; height: 26px; padding: 0; justify-content: center; }
+  .yt-perto span { display: none; }
 }
 
 @media (max-width: 820px) {

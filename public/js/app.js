@@ -2686,7 +2686,24 @@ function mudarPerto() {
     state.tvDePerto = !(state.tvDePerto && settings.dePerto);
     if (state.tvDePerto) settings.dePerto = true;
   }
-  renderCena();
+  renderStage();
+}
+
+// Os botões de chegar perto e de afastar: um em cima do próprio vídeo, outro na barra dos cômodos.
+function renderPerto() {
+  const tela = !!telaNoTelao();
+  const video = tvNaSala();
+  const perto = settings.dePerto && (tela || (video && !!state.tvDePerto));
+  const nome = perto ? 'Ver o cômodo inteiro' : 'Chegar perto da tela';
+  $('#sala').classList.toggle('de-perto', naSala() && perto);
+  $('#btn-perto').hidden = !tela && !video;
+  $('#btn-perto').innerHTML = icon(perto ? 'zoom-out' : 'zoom-in');
+  $('#yt-perto').hidden = !video;
+  $('#yt-perto').innerHTML = `${icon(perto ? 'zoom-out' : 'zoom-in')}<span>${perto ? 'Afastar' : 'Aproximar'}</span>`;
+  for (const b of [$('#btn-perto'), $('#yt-perto')]) {
+    b.title = nome;
+    b.setAttribute('aria-label', nome);
+  }
 }
 
 // A dica de como andar some quando a pessoa anda pela primeira vez.
@@ -2759,14 +2776,8 @@ function renderCena() {
   $('#btn-casa-toda').innerHTML = `${icon('house')}<span>Ouvir a casa toda</span>`;
   $('#btn-casa-toda').setAttribute('aria-pressed', String(settings.casaToda));
   $('#btn-casa-toda').title = settings.casaToda ? 'Ligado: você ouve todos os cômodos' : 'Desligado: você só ouve o seu cômodo';
-  const tela = !!telaNoTelao();
-  const perto = settings.dePerto && (tela || (tvNaSala() && !!state.tvDePerto));
-  $('#sala').classList.toggle('de-perto', on && perto);
   $('#sala').classList.toggle('jogando', !!jogos?.aberto);
-  $('#btn-perto').hidden = !tela && !tvNaSala();
-  $('#btn-perto').innerHTML = icon(perto ? 'zoom-out' : 'zoom-in');
-  $('#btn-perto').title = perto ? 'Ver o cômodo inteiro' : 'Chegar perto da tela';
-  $('#btn-perto').setAttribute('aria-label', $('#btn-perto').title);
+  renderPerto();
   const wasOn = sala?.visivel;
   sala?.mostrar(on);
   if (on && !wasOn && !store.get('dicaSala', false)) $('#sala-dica').hidden = false;
@@ -2944,6 +2955,7 @@ function bindSala() {
   $$('.sala-porta').forEach((el, i) => el.addEventListener('click', () => sala?.sairPelaPorta(i ? 1 : -1)));
   $('#btn-chamar').addEventListener('click', chamarTodos);
   $('#btn-perto').addEventListener('click', mudarPerto);
+  $('#yt-perto').addEventListener('click', mudarPerto);
   $('#btn-cheia').addEventListener('click', alternarTelaCheia);
   $('#btn-virar').addEventListener('click', alternarTelaCheia);
   const mudouTela = () => state.inRoom && renderCena();
@@ -3044,7 +3056,11 @@ function createTile(key) {
     actionsKey: '',
     iconsKey: '',
   };
-  el.addEventListener('dblclick', () => (key === VIDEO_KEY ? toggleVideoFull() : toggleFullscreen(tile)));
+  el.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button')) return;
+    if (key === VIDEO_KEY) toggleVideoFull();
+    else toggleFullscreen(tile);
+  });
   tile.actions.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (button) tileAction(key, button.dataset.act, tile);
@@ -3061,6 +3077,8 @@ const ACTIONS = {
   unpin: ['pin-off', 'Desafixar'],
   fullscreen: ['maximize', 'Tela cheia'],
   close: ['x', 'Fechar'],
+  afastar: ['zoom-out', 'Ver o cômodo inteiro'],
+  aproximar: ['zoom-in', 'Chegar perto da tela'],
 };
 
 function updateTile(key, tile) {
@@ -3115,7 +3133,7 @@ function updateTile(key, tile) {
     }
   }
 
-  if (state.comodo) actions = actions.filter((a) => a !== 'pin' && a !== 'unpin');
+  if (state.comodo) actions = [settings.dePerto ? 'afastar' : 'aproximar', ...actions.filter((a) => a !== 'pin' && a !== 'unpin')];
   tile.el.classList.toggle('screen', type === 's');
   tile.el.classList.toggle('pinned', state.pinned.includes(key));
   tile.el.classList.toggle('mirror', mirror);
@@ -3152,6 +3170,8 @@ function tileAction(key, act, tile) {
   } else if (act === 'fullscreen') {
     if (key === VIDEO_KEY) toggleVideoFull();
     else toggleFullscreen(tile);
+  } else if (act === 'afastar' || act === 'aproximar') {
+    mudarPerto();
   } else if (act === 'flip') {
     flipCamera();
   } else if (act === 'mute' || act === 'unmute') {
@@ -5082,6 +5102,7 @@ function renderMusic() {
   $('#yt-empty').hidden = !!current;
   $('#yt-full').hidden = !current;
   renderVideoPlace();
+  renderPerto(); // o filme pode começar (ou acabar) com a pessoa já no cômodo
   sala?.atualizarTv();
   if (!current && isVideoFull()) toggleVideoFull(false);
   if (state.videoOnStage) renderStage();
@@ -5915,7 +5936,9 @@ function bindRoomUi() {
   $('#yt-wrap').addEventListener('wheel', (e) => {
     if (!$('#yt-wrap').matches('.on-stage, .on-tv')) $('#yt-slot').closest('.panel').scrollBy(0, e.deltaY);
   }, { passive: true });
-  $('#yt-wrap').addEventListener('dblclick', () => toggleVideoFull());
+  $('#yt-wrap').addEventListener('dblclick', (e) => {
+    if (!e.target.closest('button')) toggleVideoFull();
+  });
   document.addEventListener('fullscreenchange', renderVideoFull);
   $('#progress').addEventListener('click', seekMusic);
   $('#queue').addEventListener('click', (e) => {
